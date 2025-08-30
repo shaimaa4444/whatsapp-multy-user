@@ -2,16 +2,19 @@
   "name": "saas-ai-whatsapp",
   "version": "1.0.0",
   "description": "SaaS AI WhatsApp Bot - منصة ذكية لإدارة محادثات WhatsApp باستخدام الذكاء الاصطناعي",
-  "main": "src/index.js",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "start": "node src/index.js",
-    "dev": "nodemon src/index.js",
-    "build": "npm run build:client && npm run build:server",
-    "build:client": "cd client && npm run build",
-    "build:server": "echo 'Server build completed'",
-    "test": "jest",
-    "lint": "eslint src/",
-    "format": "prettier --write src/"
+    "test": "npm run test --workspaces",
+    "start": "npm run start --workspaces",
+    "dev": "npm run dev --workspaces",
+    "build": "npm run build --workspaces",
+    "lint": "npm run lint --workspaces",
+    "lint:fix": "npm run lint:fix --workspaces",
+    "install:all": "npm install --workspaces",
+    "clean": "npm run clean --workspaces"
   },
   "keywords": [
     "whatsapp",
