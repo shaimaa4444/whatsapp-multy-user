@@ -1,59 +1,32 @@
-# SaaS AI WhatsApp Bot 🤖
+# 🚀 SaaS AI WhatsApp Platform
 
-## نظرة عامة
+منصة SaaS شاملة تدمج قدرات الذكاء الاصطناعي مع رسائل WhatsApp للشركات والأعمال.
 
-منصة ذكية لإدارة محادثات WhatsApp باستخدام الذكاء الاصطناعي. تتيح للشركات والأفراد إنشاء روبوتات محادثة ذكية قادرة على فهم ومعالجة الرسائل النصية والوسائط المتعددة.
+## ✨ المميزات الرئيسية
 
-## المميزات الرئيسية ✨
+- 🤖 **معالجة الرسائل بالذكاء الاصطناعي**: تحليل وفهم الرسائل النصية والصوتية والصور
+- 📱 **تكامل WhatsApp**: دعم WhatsApp Cloud API و Baileys
+- 🏢 **بنية متعددة المستأجرين**: دعم عدة عملاء في نفس المنصة
+- 💳 **إدارة الاشتراكات**: تكامل مع Stripe و PayPal
+- 📊 **تحليلات فورية**: مراقبة الأداء والإحصائيات
+- 🔍 **محرك RAG**: البحث الذكي في المستندات
+- 🎯 **معالجة الوسائط**: OCR للصور و STT للصوت
+- 🔒 **أمان متقدم**: JWT، OAuth2، وتشفير البيانات
 
-### 🧠 الذكاء الاصطناعي
-- معالجة الرسائل النصية باستخدام GPT
-- تحليل الصور والمستندات (OCR)
-- تحويل الصوت إلى نص (STT)
-- نظام RAG للإجابة على الأسئلة من المستندات
-
-### 📱 إدارة WhatsApp
-- اتصال آمن بـ WhatsApp باستخدام Baileys
-- إدارة جلسات متعددة
-- إرسال واستقبال جميع أنواع الوسائط
-- حالة الاتصال في الوقت الفعلي
-
-### 💼 نموذج SaaS
-- نظام اشتراكات مرن
-- لوحة تحكم شاملة
-- إدارة المستخدمين والصلاحيات
-- تتبع الاستخدام والفواتير
-
-### 🔒 الأمان والموثوقية
-- تشفير البيانات
-- مصادقة JWT
-- حماية من الهجمات
-- نسخ احتياطية تلقائية
-
-## الهيكل المعماري 🏗️
+## 🏗️ هيكل المشروع (Mono-repo)
 
 ```
-├── src/                    # الكود الخلفي
-│   ├── auth/              # نظام المصادقة
-│   ├── billing/           # إدارة الفواتير
-│   ├── whatsapp/          # خدمات WhatsApp
-│   ├── ai/                # خدمات الذكاء الاصطناعي
-│   ├── storage/           # إدارة التخزين
-│   ├── utils/             # أدوات مساعدة
-│   ├── middleware/        # وسطاء Express
-│   ├── routes/            # مسارات API
-│   ├── models/            # نماذج قاعدة البيانات
-│   └── services/          # خدمات الأعمال
-├── client/                # واجهة المستخدم
-│   ├── src/
-│   │   ├── components/    # مكونات React
-│   │   ├── pages/         # صفحات التطبيق
-│   │   └── utils/         # أدوات العميل
-│   └── public/            # الملفات العامة
-├── docs/                  # التوثيق
-├── tests/                 # الاختبارات
-├── config/                # ملفات التكوين
-└── scripts/               # سكريبتات التشغيل
+📦 SaaS AI WhatsApp/
+├── 📁 packages/
+│   ├── 🌐 frontend/          # واجهة المستخدم (Next.js)
+│   ├── ⚙️ backend/           # API الخلفي (Express.js)
+│   ├── 📱 gateway/           # بوابة WhatsApp (Baileys/Cloud API)
+│   ├── 🧠 ai-services/       # خدمات الذكاء الاصطناعي
+│   └── 🔗 shared/           # المكونات المشتركة
+├── 🐳 docker-compose.yml    # إعداد Docker
+├── 🔧 .env.example         # متغيرات البيئة
+├── 📋 package.json         # إعدادات Workspace
+└── 📖 README.md            # هذا الملف
 ```
 
 ## التقنيات المستخدمة 🛠️
@@ -93,52 +66,167 @@
 - Redis >= 6
 - Docker (اختياري)
 
-## التثبيت والتشغيل 🚀
+## 🚀 البدء السريع
+
+### المتطلبات الأساسية
+
+- Node.js 18+ 
+- Docker & Docker Compose
+- PostgreSQL 15+
+- Redis 7+
 
 ### 1. استنساخ المشروع
+
 ```bash
-git clone https://github.com/yourusername/saas-ai-whatsapp.git
-cd saas-ai-whatsapp
+git clone <repository-url>
+cd "SaaS AI Whatsapp"
 ```
 
-### 2. تثبيت التبعيات
-```bash
-npm install
-```
+### 2. إعداد متغيرات البيئة
 
-### 3. إعداد متغيرات البيئة
 ```bash
 cp .env.example .env
-# قم بتحرير ملف .env وإضافة المفاتيح المطلوبة
+# قم بتحرير ملف .env وإضافة القيم المطلوبة
 ```
 
-### 4. إعداد قاعدة البيانات
+### 3. تشغيل المشروع باستخدام Docker
+
 ```bash
-npm run db:migrate
-npm run db:seed
+# تشغيل جميع الخدمات
+docker-compose up -d
+
+# مراقبة السجلات
+docker-compose logs -f
 ```
 
-### 5. تشغيل التطبيق
+### 4. التطوير المحلي
+
 ```bash
-# وضع التطوير
-npm run dev
+# تثبيت التبعيات لجميع الحزم
+npm install
 
-# وضع الإنتاج
-npm run build
-npm start
+# تشغيل جميع الخدمات في وضع التطوير
+npm run dev --workspaces
+
+# أو تشغيل خدمة محددة
+npm run dev --workspace=packages/frontend
 ```
 
-## المساهمة 🤝
+## 🔧 الخدمات والمنافذ
+
+| الخدمة | المنفذ | الوصف |
+|--------|--------|-------|
+| Frontend | 3000 | واجهة المستخدم |
+| Backend API | 5000 | API الخلفي |
+| WhatsApp Gateway | 4000 | بوابة WhatsApp |
+| AI Services | 6000 | خدمات الذكاء الاصطناعي |
+| PostgreSQL | 5432 | قاعدة البيانات الرئيسية |
+| Redis | 6379 | التخزين المؤقت |
+| Vector DB | 8000 | قاعدة البيانات الشعاعية |
+| Prometheus | 9090 | مراقبة الأداء |
+| Grafana | 3001 | لوحة المراقبة |
+
+## 📦 الحزم والتبعيات
+
+### Frontend (Next.js)
+- React 18
+- Tailwind CSS
+- Shadcn/ui
+- Axios
+- Socket.io Client
+
+### Backend (Express.js)
+- Express.js
+- Prisma ORM
+- JWT Authentication
+- Stripe Integration
+- Redis
+
+### Gateway (WhatsApp)
+- @whiskeysockets/baileys
+- Socket.io
+- QR Code Generation
+- File Processing
+
+### AI Services
+- OpenAI API
+- LangChain
+- Pinecone/ChromaDB
+- Google Cloud AI
+- PDF/Image Processing
+
+## 🔐 الأمان والمصادقة
+
+- **JWT Tokens**: للمصادقة والتفويض
+- **OAuth2**: تسجيل الدخول عبر Google
+- **Rate Limiting**: حماية من الهجمات
+- **CORS**: تكوين أمان المصادر المتقاطعة
+- **Helmet**: حماية HTTP Headers
+
+## 💳 نماذج الاشتراك
+
+| الخطة | الرسائل الشهرية | السعر | المميزات |
+|-------|-----------------|-------|----------|
+| مجاني | 100 | $0 | مميزات أساسية |
+| احترافي | 5,000 | $29 | AI متقدم + تحليلات |
+| مؤسسي | 50,000 | $199 | مميزات كاملة + دعم |
+
+## 🧪 الاختبار
+
+```bash
+# تشغيل جميع الاختبارات
+npm test --workspaces
+
+# اختبار حزمة محددة
+npm test --workspace=packages/backend
+
+# اختبارات التكامل
+npm run test:integration
+```
+
+## 📊 المراقبة والتحليلات
+
+- **Prometheus**: جمع المقاييس
+- **Grafana**: لوحات المراقبة
+- **Winston**: تسجيل الأحداث
+- **Sentry**: تتبع الأخطاء
+
+## 🚀 النشر
+
+### Docker Production
+
+```bash
+# بناء صور الإنتاج
+docker-compose -f docker-compose.prod.yml build
+
+# نشر الإنتاج
+docker-compose -f docker-compose.prod.yml up -d
+```
+
+### Kubernetes
+
+```bash
+# تطبيق ملفات Kubernetes
+kubectl apply -f k8s/
+```
+
+## 🤝 المساهمة
 
 1. Fork المشروع
-2. إنشاء فرع للميزة الجديدة (`git checkout -b feature/amazing-feature`)
+2. إنشاء فرع للميزة (`git checkout -b feature/amazing-feature`)
 3. Commit التغييرات (`git commit -m 'Add amazing feature'`)
 4. Push للفرع (`git push origin feature/amazing-feature`)
 5. فتح Pull Request
 
-## الترخيص 📄
+## 📄 الترخيص
 
-هذا المشروع مرخص تحت رخصة MIT.
+هذا المشروع مرخص تحت رخصة MIT - راجع ملف [LICENSE](LICENSE) للتفاصيل.
+
+## 📞 الدعم
+
+- 📧 البريد الإلكتروني: support@yourapp.com
+- 💬 Discord: [رابط الخادم]
+- 📖 التوثيق: [رابط التوثيق]
 
 ---
 
