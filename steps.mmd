@@ -1,0 +1,58 @@
+%% steps.mmd - Mermaid flowchart of numbered steps (1..30)
+flowchart TD
+  subgraph P1[المرحلة 1: الإعداد]
+    S1[1) إنشاء Repo + هيكل + .env.example]
+    S2[2) إعداد بيئات Frontend/Backend/Gateway/AI]
+  end
+
+  subgraph P2[المرحلة 2: الواجهة الأمامية]
+    S3[3) Landing Page + التسعير]
+    S4[4) Dashboard المحادثات]
+    S5[5) Billing Page + Stripe Checkout]
+  end
+
+  subgraph P3[المرحلة 3: الباك إند]
+    S6[6) Auth Service (JWT/OAuth2)]
+    S7[7) Subscription Service (Stripe Webhooks)]
+    S8[8) Message Orchestrator]
+    S9[9) File Uploads (Signed URLs)]
+  end
+
+  subgraph P4[المرحلة 4: الذكاء الاصطناعي]
+    S10[10) Media Processor (OCR/STT)]
+    S11[11) RAG Engine (LangChain + VectorDB)]
+    S12[12) LLM Adapter (OpenAI/Local)]
+  end
+
+  subgraph P5[المرحلة 5: البيانات]
+    S13[13) PostgreSQL (Multi-tenant)]
+    S14[14) Vector DB (PGVector/Pinecone)]
+    S15[15) Redis (Sessions/Cache)]
+    S16[16) S3/MinIO (Media Storage)]
+  end
+
+  subgraph P6[المرحلة 6: البنية التحتية]
+    S17[17) Dockerize لكل خدمة]
+    S18[18) CI/CD (GitHub Actions)]
+    S19[19) Monitoring (Prom+Grafana)]
+    S20[20) Secrets (Vault/KMS)]
+    S21[21) Message Queue (Kafka/RabbitMQ)]
+  end
+
+  subgraph P7[المرحلة 7: الاختبارات]
+    S22[22) Unit Tests]
+    S23[23) Integration Tests]
+    S24[24) Contract Tests (Pact/Stripe)]
+    S25[25) Load Testing (k6/Locust)]
+  end
+
+  subgraph P8[المرحلة 8: النشر]
+    S26[26) اختيار مزود الاستضافة]
+    S27[27) قواعد بيانات مُدارة (PG/Redis/VDB)]
+    S28[28) نشر على Kubernetes + HPA]
+    S29[29) Ingress + TLS (Let's Encrypt)]
+    S30[30) تفعيل CI/CD للنشر التلقائي]
+  end
+
+  %% Sequence edges
+  S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9 --> S10 --> S11 --> S12 --> S13 --> S14 --> S15 --> S16 --> S17 --> S18 --> S19 --> S20 --> S21 --> S22 --> S23 --> S24 --> S25 --> S26 --> S27 --> S28 --> S29 --> S30
