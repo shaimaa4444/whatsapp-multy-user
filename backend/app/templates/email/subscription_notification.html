@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>إشعار الاشتراك</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 0;
+            direction: rtl;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            margin-top: 20px;
+        }
+        .header {
+            text-align: center;
+            padding: 20px 0;
+            border-bottom: 2px solid #4CAF50;
+        }
+        .logo {
+            font-size: 24px;
+            font-weight: bold;
+            color: #4CAF50;
+        }
+        .content {
+            padding: 30px 0;
+        }
+        .welcome {
+            font-size: 24px;
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .message {
+            font-size: 16px;
+            line-height: 1.8;
+            margin-bottom: 30px;
+        }
+        .button {
+            display: inline-block;
+            background-color: #4CAF50;
+            color: white;
+            padding: 15px 30px;
+            text-decoration: none;
+            border-radius: 5px;
+            font-weight: bold;
+            margin: 20px 0;
+            text-align: center;
+        }
+        .button:hover {
+            background-color: #45a049;
+        }
+        .footer {
+            text-align: center;
+            padding: 20px 0;
+            border-top: 1px solid #eee;
+            color: #666;
+            font-size: 14px;
+        }
+        .subscription-details {
+            background-color: #f8f9fa;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 20px 0;
+            border-right: 4px solid #4CAF50;
+        }
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 10px 0;
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .detail-label {
+            font-weight: bold;
+            color: #555;
+        }
+        .detail-value {
+            color: #333;
+        }
+        .success {
+            background-color: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .warning {
+            background-color: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .error {
+            background-color: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="logo">{{ app_name }}</div>
+        </div>
+        
+        <div class="content">
+            <h1 class="welcome">مرحباً {{ user_name }}</h1>
+            
+            {% if notification_type == 'subscription_created' %}
+                <div class="success">
+                    <h3>🎉 تم تفعيل اشتراكك بنجاح!</h3>
+                    <p>تهانينا! تم تفعيل اشتراكك في {{ app_name }} بنجاح.</p>
+                </div>
+                
+                <div class="message">
+                    <p>يمكنك الآن الاستفادة من جميع مميزات الخطة التي اخترتها والبدء في استخدام خدماتنا المتقدمة.</p>
+                </div>
+                
+            {% elif notification_type == 'subscription_updated' %}
+                <div class="success">
+                    <h3>✅ تم تحديث اشتراكك بنجاح!</h3>
+                    <p>تم تحديث تفاصيل اشتراكك في {{ app_name }}.</p>
+                </div>
+                
+            {% elif notification_type == 'subscription_cancelled' %}
+                <div class="warning">
+                    <h3>⚠️ تم إلغاء اشتراكك</h3>
+                    <p>تم إلغاء اشتراكك في {{ app_name }}. ستتمكن من استخدام الخدمة حتى نهاية فترة الاشتراك الحالية.</p>
+                </div>
+                
+            {% elif notification_type == 'subscription_expired' %}
+                <div class="error">
+                    <h3>❌ انتهت صلاحية اشتراكك</h3>
+                    <p>انتهت صلاحية اشتراكك في {{ app_name }}. لمواصلة استخدام الخدمة، يرجى تجديد اشتراكك.</p>
+                </div>
+                
+            {% elif notification_type == 'payment_failed' %}
+                <div class="error">
+                    <h3>❌ فشل في معالجة الدفع</h3>
+                    <p>لم نتمكن من معالجة دفعتك الأخيرة. يرجى تحديث معلومات الدفع لتجنب انقطاع الخدمة.</p>
+                </div>
+                
+            {% elif notification_type == 'trial_ending' %}
+                <div class="warning">
+                    <h3>⏰ تنتهي فترة التجربة المجانية قريباً</h3>
+                    <p>ستنتهي فترة التجربة المجانية خلال {{ days_remaining }} أيام. اشترك الآن لمواصلة استخدام الخدمة.</p>
+                </div>
+            {% endif %}
+            
+            <div class="subscription-details">
+                <h3>تفاصيل الاشتراك:</h3>
+                
+                <div class="detail-row">
+                    <span class="detail-label">الخطة:</span>
+                    <span class="detail-value">{{ plan_name }}</span>
+                </div>
+                
+                {% if subscription_status %}
+                <div class="detail-row">
+                    <span class="detail-label">الحالة:</span>
+                    <span class="detail-value">{{ subscription_status }}</span>
+                </div>
+                {% endif %}
+                
+                {% if next_billing_date %}
+                <div class="detail-row">
+                    <span class="detail-label">تاريخ الفوترة التالي:</span>
+                    <span class="detail-value">{{ next_billing_date }}</span>
+                </div>
+                {% endif %}
+                
+                {% if amount %}
+                <div class="detail-row">
+                    <span class="detail-label">المبلغ:</span>
+                    <span class="detail-value">{{ amount }} {{ currency }}</span>
+                </div>
+                {% endif %}
+            </div>
+            
+            {% if notification_type in ['subscription_cancelled', 'subscription_expired', 'payment_failed', 'trial_ending'] %}
+                <div style="text-align: center;">
+                    <a href="{{ billing_url }}" class="button">إدارة الاشتراك</a>
+                </div>
+            {% else %}
+                <div style="text-align: center;">
+                    <a href="{{ dashboard_url }}" class="button">الذهاب إلى لوحة التحكم</a>
+                </div>
+            {% endif %}
+            
+            <div class="message">
+                <p>إذا كان لديك أي أسئلة حول اشتراكك أو تحتاج إلى مساعدة، لا تتردد في التواصل مع فريق الدعم.</p>
+            </div>
+        </div>
+        
+        <div class="footer">
+            <p>مع تحيات فريق {{ app_name }}</p>
+            <p>هذا البريد الإلكتروني تم إرساله تلقائياً، يرجى عدم الرد عليه.</p>
+        </div>
+    </div>
+</body>
+</html>

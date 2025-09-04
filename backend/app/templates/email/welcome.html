@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مرحباً بك</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background-color: #f4f4f4;
+            margin: 0;
+            padding: 0;
+            direction: rtl;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            margin-top: 20px;
+        }
+        .header {
+            text-align: center;
+            padding: 20px 0;
+            border-bottom: 2px solid #2196F3;
+        }
+        .logo {
+            font-size: 24px;
+            font-weight: bold;
+            color: #2196F3;
+        }
+        .content {
+            padding: 30px 0;
+        }
+        .welcome {
+            font-size: 28px;
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .message {
+            font-size: 16px;
+            line-height: 1.8;
+            margin-bottom: 30px;
+        }
+        .button {
+            display: inline-block;
+            background-color: #2196F3;
+            color: white;
+            padding: 15px 30px;
+            text-decoration: none;
+            border-radius: 5px;
+            font-weight: bold;
+            margin: 20px 0;
+            text-align: center;
+        }
+        .button:hover {
+            background-color: #1976D2;
+        }
+        .footer {
+            text-align: center;
+            padding: 20px 0;
+            border-top: 1px solid #eee;
+            color: #666;
+            font-size: 14px;
+        }
+        .features {
+            background-color: #f8f9fa;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .feature-item {
+            margin: 10px 0;
+            padding: 10px;
+            border-right: 3px solid #2196F3;
+            background-color: white;
+        }
+        .emoji {
+            font-size: 24px;
+            margin-left: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="logo">{{ app_name }}</div>
+        </div>
+        
+        <div class="content">
+            <h1 class="welcome">🎉 مرحباً بك {{ user_name }}! 🎉</h1>
+            
+            <div class="message">
+                <p>أهلاً وسهلاً بك في {{ app_name }}! نحن متحمسون جداً لانضمامك إلى مجتمعنا.</p>
+                
+                <p>تم تأكيد حسابك بنجاح ويمكنك الآن البدء في استخدام جميع خدماتنا المتقدمة.</p>
+            </div>
+            
+            <div class="features">
+                <h3 style="color: #2196F3; text-align: center;">ما يمكنك فعله الآن:</h3>
+                
+                <div class="feature-item">
+                    <span class="emoji">💬</span>
+                    <strong>إنشاء محادثات ذكية:</strong> ابدأ في إنشاء روبوتات محادثة ذكية لعملائك
+                </div>
+                
+                <div class="feature-item">
+                    <span class="emoji">📚</span>
+                    <strong>رفع المستندات:</strong> ارفع ملفاتك ومستنداتك لتدريب الذكاء الاصطناعي
+                </div>
+                
+                <div class="feature-item">
+                    <span class="emoji">📊</span>
+                    <strong>تتبع الإحصائيات:</strong> راقب أداء محادثاتك وتفاعل العملاء
+                </div>
+                
+                <div class="feature-item">
+                    <span class="emoji">⚙️</span>
+                    <strong>إعدادات متقدمة:</strong> خصص تجربتك حسب احتياجاتك
+                </div>
+            </div>
+            
+            <div style="text-align: center;">
+                <a href="{{ dashboard_url }}" class="button">الذهاب إلى لوحة التحكم</a>
+            </div>
+            
+            <div class="message">
+                <p><strong>نصائح للبداية:</strong></p>
+                <ul>
+                    <li>ابدأ بإعداد ملفك الشخصي في الإعدادات</li>
+                    <li>ارفع مستنداتك الأولى لتدريب الذكاء الاصطناعي</li>
+                    <li>جرب إنشاء محادثة تجريبية لفهم كيفية عمل النظام</li>
+                    <li>لا تتردد في التواصل معنا إذا كان لديك أي أسئلة</li>
+                </ul>
+            </div>
+            
+            <div style="background-color: #e8f5e8; padding: 15px; border-radius: 5px; margin: 20px 0;">
+                <p><strong>💡 هل تعلم؟</strong> يمكنك دمج روبوت المحادثة مع WhatsApp لتقديم دعم عملاء متقدم على مدار الساعة!</p>
+            </div>
+        </div>
+        
+        <div class="footer">
+            <p>مع تحيات فريق {{ app_name }}</p>
+            <p>إذا كان لديك أي أسئلة، لا تتردد في التواصل معنا</p>
+            <p>هذا البريد الإلكتروني تم إرساله تلقائياً، يرجى عدم الرد عليه.</p>
+        </div>
+    </div>
+</body>
+</html>
