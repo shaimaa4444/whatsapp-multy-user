@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_, func, desc
 import httpx
-import aioredis
+import redis
 from fastapi import HTTPException
 
 from ..core.config import settings
@@ -18,14 +18,14 @@ from ..models.user import User
 from ..schemas.message import (
     MessageCreate, MessageUpdate, MessageResponse,
     MessageType, MessageDirection, MessageStatus, MessageSender,
-    MediaContent, LocationContent, ContactContent,
-    InteractiveContent, TemplateContent,
-    WhatsAppMessageRequest, WhatsAppMessageResponse,
-    WhatsAppWebhookEvent
+    MediaInfo
 )
 from ..schemas.conversation import (
     ConversationCreate, ConversationUpdate, ConversationResponse,
     ConversationStatus, ConversationPriority
+)
+from ..schemas.whatsapp import (
+    WhatsAppMessageRequest, WhatsAppMessageResponse
 )
 from ..services.ai_services import ai_service
 
@@ -51,10 +51,10 @@ class WhatsAppService:
             }
         )
 
-    async def initialize_redis(self):
+    def initialize_redis(self):
         """Initialize Redis connection"""
         try:
-            self.redis = await aioredis.from_url(
+            self.redis = redis.from_url(
                 settings.REDIS_URL,
                 encoding="utf-8",
                 decode_responses=True
@@ -599,14 +599,14 @@ class WhatsAppService:
             
             # Check messages per minute
             key = f"rate_limit:messages:{user_id}:{datetime.utcnow().strftime('%Y%m%d%H%M')}"
-            current_count = await self.redis.get(key)
+            current_count = self.redis.get(key)
             
             if current_count and int(current_count) >= 60:  # 60 messages per minute
                 return False
             
             # Increment counter
-            await self.redis.incr(key)
-            await self.redis.expire(key, 60)
+            self.redis.incr(key)
+            self.redis.expire(key, 60)
             
             return True
             
@@ -690,7 +690,7 @@ class WhatsAppService:
         """Close HTTP client and Redis connection"""
         await self.http_client.aclose()
         if self.redis:
-            await self.redis.close()
+            self.redis.close()
 
 # Create global instance
 whatsapp_service = WhatsAppService()

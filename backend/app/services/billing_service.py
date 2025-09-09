@@ -9,7 +9,8 @@ from fastapi import HTTPException
 
 from ..core.config import settings
 from ..models.user import User
-from ..models.subscription import Subscription, SubscriptionPlan, Invoice, PaymentMethod, Coupon
+from ..models.subscription import Subscription, SubscriptionPlan
+from ..models.billing import Invoice, PaymentMethod
 from ..schemas.billing import (
     SubscriptionPlanCreate, SubscriptionPlanUpdate, SubscriptionPlanResponse,
     SubscriptionCreate, SubscriptionUpdate, SubscriptionResponse,
@@ -639,29 +640,11 @@ class BillingService:
             logger.error(f"Error creating Stripe customer: {e}")
             raise
 
-    async def _validate_coupon(self, db: Session, coupon_code: str) -> Optional[Coupon]:
-        """Validate coupon code"""
-        try:
-            coupon = db.query(Coupon).filter(
-                and_(
-                    Coupon.code == coupon_code,
-                    Coupon.is_active == True,
-                    or_(
-                        Coupon.expires_at.is_(None),
-                        Coupon.expires_at > datetime.utcnow()
-                    ),
-                    or_(
-                        Coupon.max_uses.is_(None),
-                        Coupon.used_count < Coupon.max_uses
-                    )
-                )
-            ).first()
-            
-            return coupon
-            
-        except Exception as e:
-            logger.error(f"Error validating coupon: {e}")
-            return None
+    async def _validate_coupon(self, db: Session, coupon_code: str) -> Optional[dict]:
+        """Validate coupon code - TODO: Implement Coupon model"""
+        # TODO: Implement Coupon model and validation logic
+        logger.warning(f"Coupon validation not implemented yet for code: {coupon_code}")
+        return None
 
     async def _handle_subscription_created(self, db: Session, stripe_subscription: Dict[str, Any]):
         """Handle subscription created webhook"""

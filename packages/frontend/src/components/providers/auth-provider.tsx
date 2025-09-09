@@ -40,17 +40,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return;
       }
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/auth/validate-token`, {
+        method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
         },
       });
 
       if (response.ok) {
         const userData = await response.json();
-        setUser(userData.data);
+        if (userData.success) {
+          setUser(userData.user);
+        } else {
+          // Token validation failed
+          localStorage.removeItem('auth_token');
+        }
       } else {
-        // Token is invalid, remove it
+        // Token is invalid, expired, or blacklisted
         localStorage.removeItem('auth_token');
       }
     } catch (error) {
@@ -64,7 +71,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const login = async (email: string, password: string) => {
     try {
       setIsLoading(true);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/login`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -75,12 +82,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Login failed');
+        throw new Error(data.detail || data.message || 'Login failed');
       }
 
       // Store token
-      localStorage.setItem('auth_token', data.data.token);
-      setUser(data.data.user);
+      localStorage.setItem('auth_token', data.access_token);
+      setUser(data.user);
 
       toast({
         title: 'Success',
@@ -103,23 +110,23 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const register = async (name: string, email: string, password: string) => {
     try {
       setIsLoading(true);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/register`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/auth/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ full_name: name, email, password }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Registration failed');
+        throw new Error(data.detail || data.message || 'Registration failed');
       }
 
       // Store token
-      localStorage.setItem('auth_token', data.data.token);
-      setUser(data.data.user);
+      localStorage.setItem('auth_token', data.access_token);
+      setUser(data.user);
 
       toast({
         title: 'Success',
@@ -143,10 +150,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     try {
       const token = localStorage.getItem('auth_token');
       if (token) {
-        await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/logout`, {
+        await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/auth/logout`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
           },
         });
       }
@@ -168,7 +176,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const token = localStorage.getItem('auth_token');
       if (!token) throw new Error('No auth token');
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/profile`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/users/me`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -180,10 +188,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Update failed');
+        throw new Error(data.detail || data.message || 'Update failed');
       }
 
-      setUser(data.data);
+      setUser(data);
       toast({
         title: 'Success',
         description: 'Profile updated successfully',
@@ -205,18 +213,31 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const token = localStorage.getItem('auth_token');
       if (!token) return;
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/auth/validate-token`, {
+        method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
         },
       });
 
       if (response.ok) {
         const userData = await response.json();
-        setUser(userData.data);
+        if (userData.success) {
+          setUser(userData.user);
+        } else {
+          // Token validation failed, logout user
+          localStorage.removeItem('auth_token');
+          setUser(null);
+        }
+      } else {
+        // Token is invalid, expired, or blacklisted
+        localStorage.removeItem('auth_token');
+        setUser(null);
       }
     } catch (error) {
       console.error('Refresh user failed:', error);
+      // On error, don't logout user to avoid disrupting UX
     }
   };
 

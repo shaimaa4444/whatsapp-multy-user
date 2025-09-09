@@ -71,8 +71,8 @@ class PaymentMethod(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="payment_methods")
-    payments = relationship("Payment", back_populates="payment_method")
+    user = relationship("User")  # Removed back_populates temporarily
+    payments = relationship("Payment")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<PaymentMethod(id={self.id}, type='{self.type.value}', user_id={self.user_id})>"
@@ -158,10 +158,10 @@ class Invoice(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="invoices")
+    user = relationship("User")  # Removed back_populates temporarily
     subscription = relationship("Subscription")
-    invoice_items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
-    payments = relationship("Payment", back_populates="invoice")
+    invoice_items = relationship("InvoiceItem", cascade="all, delete-orphan")  # Removed back_populates temporarily
+    payments = relationship("Payment")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<Invoice(id={self.id}, number='{self.invoice_number}', status='{self.status.value}', total={self.total_amount})>"
@@ -219,7 +219,7 @@ class InvoiceItem(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # Relationships
-    invoice = relationship("Invoice", back_populates="invoice_items")
+    invoice = relationship("Invoice")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<InvoiceItem(id={self.id}, description='{self.description}', amount={self.amount})>"
@@ -274,9 +274,9 @@ class Payment(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="payments")
-    invoice = relationship("Invoice", back_populates="payments")
-    payment_method = relationship("PaymentMethod", back_populates="payments")
+    user = relationship("User")  # Removed back_populates temporarily
+    invoice = relationship("Invoice")  # Removed back_populates temporarily
+    payment_method = relationship("PaymentMethod")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<Payment(id={self.id}, amount={self.amount}, status='{self.status.value}')>"

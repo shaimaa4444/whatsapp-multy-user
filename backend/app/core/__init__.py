@@ -49,6 +49,31 @@ from .logging import (
     log_database_operation,
     PerformanceLogger
 )
+from .health import (
+    HealthStatus,
+    HealthCheck,
+    DatabaseHealthCheck,
+    RedisHealthCheck,
+    SystemResourcesHealthCheck,
+    ExternalServiceHealthCheck,
+    ApplicationHealthCheck,
+    HealthCheckManager,
+    get_health_manager
+)
+from .metrics import (
+    MetricsCollector,
+    MetricsMiddleware,
+    CustomMetrics,
+    get_metrics_collector,
+    track_execution_time,
+    count_calls
+)
+from .monitoring import (
+    MonitoringMiddleware,
+    HealthMonitoringService,
+    get_health_monitoring_service,
+    monitoring_lifespan
+)
 from .exceptions import (
     BaseAppException,
     AuthenticationError,
@@ -137,6 +162,31 @@ __all__ = [
     "log_api_call",
     "log_database_operation",
     "PerformanceLogger",
+    
+    # Health Checks
+    "HealthStatus",
+    "HealthCheck",
+    "DatabaseHealthCheck",
+    "RedisHealthCheck",
+    "SystemResourcesHealthCheck",
+    "ExternalServiceHealthCheck",
+    "ApplicationHealthCheck",
+    "HealthCheckManager",
+    "get_health_manager",
+    
+    # Metrics
+    "MetricsCollector",
+    "MetricsMiddleware",
+    "CustomMetrics",
+    "get_metrics_collector",
+    "track_execution_time",
+    "count_calls",
+    
+    # Monitoring
+    "MonitoringMiddleware",
+    "HealthMonitoringService",
+    "get_health_monitoring_service",
+    "monitoring_lifespan",
     
     # Exceptions
     "BaseAppException",

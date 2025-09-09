@@ -27,7 +27,7 @@ from sqlalchemy.orm import (
     Session,
     declarative_base
 )
-from sqlalchemy.pool import QueuePool
+from sqlalchemy.pool import QueuePool, NullPool
 from sqlalchemy.exc import SQLAlchemyError, DisconnectionError
 from alembic import command
 from alembic.config import Config
@@ -64,30 +64,13 @@ class DatabaseManager:
             self.async_engine = create_async_engine(
                 settings.ASYNC_DATABASE_URL,
                 echo=settings.DATABASE_ECHO,
-                pool_size=settings.DATABASE_POOL_SIZE,
-                max_overflow=settings.DATABASE_MAX_OVERFLOW,
-                pool_timeout=settings.DATABASE_POOL_TIMEOUT,
-                pool_recycle=settings.DATABASE_POOL_RECYCLE,
-                pool_pre_ping=True,
-                poolclass=QueuePool,
-                connect_args={
-                    "server_settings": {
-                        "application_name": "SaaS_AI_WhatsApp_Backend",
-                        "jit": "off"
-                    }
-                }
+                poolclass=NullPool
             )
             
             # Create sync engine for migrations
             self.sync_engine = create_engine(
                 settings.DATABASE_URL,
-                echo=settings.DATABASE_ECHO,
-                pool_size=settings.DATABASE_POOL_SIZE,
-                max_overflow=settings.DATABASE_MAX_OVERFLOW,
-                pool_timeout=settings.DATABASE_POOL_TIMEOUT,
-                pool_recycle=settings.DATABASE_POOL_RECYCLE,
-                pool_pre_ping=True,
-                poolclass=QueuePool
+                echo=settings.DATABASE_ECHO
             )
             
             # Create session factories

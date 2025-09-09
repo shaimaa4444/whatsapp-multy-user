@@ -17,7 +17,9 @@ from ..core.config import settings
 from ..models.user import User
 from ..models.conversation import Conversation
 from ..models.message import Message
-from ..models.ai_usage import AIUsage, AIModel, AISettings
+from ..models.ai_usage import AIUsage, AISettings
+from ..schemas.ai import AIModel
+from ..schemas.ai_services import AIUsageStats
 from ..schemas.ai_services import (
     ChatCompletionRequest, ChatCompletionResponse, AIAnalysisRequest,
     AIAnalysisResponse, SentimentAnalysisResponse, LanguageDetectionResponse,

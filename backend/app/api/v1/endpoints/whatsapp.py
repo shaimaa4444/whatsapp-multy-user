@@ -14,38 +14,29 @@ from app.core import (
     get_db,
     get_current_active_user,
     get_current_superuser,
-    logger,
+    get_logger,
     publish_event,
     EventType,
-    cache_manager
+    get_cache_manager
 )
-from app.models import User, WhatsAppSession
-from app.schemas import (
-    WhatsAppSessionResponse,
-    WhatsAppSessionCreate,
-    WhatsAppSessionUpdate,
-    WhatsAppSessionList,
-    WhatsAppStats,
-    WhatsAppContact,
-    WhatsAppMessage,
-    QRCodeResponse
-)
+from app.models import User
+# WhatsApp schemas not available, using dict responses
 from app.services import (
-    WhatsAppService,
     ConversationService,
-    MessageService
+    WhatsAppService
 )
 from app.core.exceptions import (
-    NotFoundError,
+    FileNotFoundError,
     ValidationError,
-    PermissionError,
-    WhatsAppError
+    InsufficientPermissionsError,
+    RecordNotFoundError,
+    AuthorizationError
 )
 
 router = APIRouter()
 
 
-@router.get("/sessions", response_model=WhatsAppSessionList)
+@router.get("/sessions")
 async def get_whatsapp_sessions(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -73,20 +64,20 @@ async def get_whatsapp_sessions(
         }
         
     except Exception as e:
-        logger.error(f"Get WhatsApp sessions error: {str(e)}")
+        get_logger().error(f"Get WhatsApp sessions error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve WhatsApp sessions"
         )
 
 
-@router.post("/sessions", response_model=WhatsAppSessionResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/sessions", status_code=status.HTTP_201_CREATED)
 async def create_whatsapp_session(
-    session_data: WhatsAppSessionCreate,
+    session_data: dict,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> WhatsAppSession:
+) -> Dict[str, Any]:
     """
     Create new WhatsApp session
     """
@@ -125,24 +116,24 @@ async def create_whatsapp_session(
             user_id=current_user.id
         )
         
-        logger.info(f"WhatsApp session created: {current_user.email} - {session.id}")
+        get_logger().info(f"WhatsApp session created: {current_user.email} - {session.id}")
         
         return session
         
     except Exception as e:
-        logger.error(f"Create WhatsApp session error: {str(e)}")
+        get_logger().error(f"Create WhatsApp session error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/sessions/{session_id}", response_model=WhatsAppSessionResponse)
+@router.get("/sessions/{session_id}")
 async def get_whatsapp_session(
     session_id: UUID,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> WhatsAppSession:
+) -> Dict[str, Any]:
     """
     Get WhatsApp session by ID
     """
@@ -150,28 +141,28 @@ async def get_whatsapp_session(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         return session
         
     except Exception as e:
-        logger.error(f"Get WhatsApp session error: {str(e)}")
+        get_logger().error(f"Get WhatsApp session error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         )
 
 
-@router.put("/sessions/{session_id}", response_model=WhatsAppSessionResponse)
+@router.put("/sessions/{session_id}")
 async def update_whatsapp_session(
     session_id: UUID,
-    session_data: WhatsAppSessionUpdate,
+    session_data: dict,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> WhatsAppSession:
+) -> Dict[str, Any]:
     """
     Update WhatsApp session
     """
@@ -179,10 +170,10 @@ async def update_whatsapp_session(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         updated_session = await WhatsAppService.update_session(
             db,
@@ -190,12 +181,12 @@ async def update_whatsapp_session(
             session_data.dict(exclude_unset=True)
         )
         
-        logger.info(f"WhatsApp session updated: {current_user.email} - {session_id}")
+        get_logger().info(f"WhatsApp session updated: {current_user.email} - {session_id}")
         
         return updated_session
         
     except Exception as e:
-        logger.error(f"Update WhatsApp session error: {str(e)}")
+        get_logger().error(f"Update WhatsApp session error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -215,10 +206,10 @@ async def delete_whatsapp_session(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Stop session if active
         if session.status == "connected":
@@ -238,12 +229,12 @@ async def delete_whatsapp_session(
             user_id=current_user.id
         )
         
-        logger.info(f"WhatsApp session deleted: {current_user.email} - {session_id}")
+        get_logger().info(f"WhatsApp session deleted: {current_user.email} - {session_id}")
         
         return {"message": "WhatsApp session deleted successfully"}
         
     except Exception as e:
-        logger.error(f"Delete WhatsApp session error: {str(e)}")
+        get_logger().error(f"Delete WhatsApp session error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -264,10 +255,10 @@ async def connect_whatsapp_session(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         if session.status == "connected":
             return {"message": "Session is already connected"}
@@ -279,12 +270,12 @@ async def connect_whatsapp_session(
             current_user.id
         )
         
-        logger.info(f"WhatsApp session connection initiated: {current_user.email} - {session_id}")
+        get_logger().info(f"WhatsApp session connection initiated: {current_user.email} - {session_id}")
         
         return {"message": "Connection initiated. Check QR code if required."}
         
     except Exception as e:
-        logger.error(f"Connect WhatsApp session error: {str(e)}")
+        get_logger().error(f"Connect WhatsApp session error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -304,10 +295,10 @@ async def disconnect_whatsapp_session(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         if session.status == "disconnected":
             return {"message": "Session is already disconnected"}
@@ -326,19 +317,19 @@ async def disconnect_whatsapp_session(
             user_id=current_user.id
         )
         
-        logger.info(f"WhatsApp session disconnected: {current_user.email} - {session_id}")
+        get_logger().info(f"WhatsApp session disconnected: {current_user.email} - {session_id}")
         
         return {"message": "Session disconnected successfully"}
         
     except Exception as e:
-        logger.error(f"Disconnect WhatsApp session error: {str(e)}")
+        get_logger().error(f"Disconnect WhatsApp session error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/sessions/{session_id}/qr", response_model=QRCodeResponse)
+@router.get("/sessions/{session_id}/qr")
 async def get_qr_code(
     session_id: UUID,
     current_user: User = Depends(get_current_active_user),
@@ -351,10 +342,10 @@ async def get_qr_code(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Get QR code
         qr_data = await WhatsAppService.get_qr_code(session_id)
@@ -369,7 +360,7 @@ async def get_qr_code(
         }
         
     except Exception as e:
-        logger.error(f"Get QR code error: {str(e)}")
+        get_logger().error(f"Get QR code error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -389,10 +380,10 @@ async def get_session_status(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Get real-time status
         status_info = await WhatsAppService.get_session_status(session_id)
@@ -408,14 +399,14 @@ async def get_session_status(
         }
         
     except Exception as e:
-        logger.error(f"Get session status error: {str(e)}")
+        get_logger().error(f"Get session status error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to get session status"
         )
 
 
-@router.get("/sessions/{session_id}/contacts", response_model=List[WhatsAppContact])
+@router.get("/sessions/{session_id}/contacts")
 async def get_whatsapp_contacts(
     session_id: UUID,
     skip: int = Query(0, ge=0),
@@ -431,10 +422,10 @@ async def get_whatsapp_contacts(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         if session.status != "connected":
             raise WhatsAppError("Session is not connected")
@@ -450,7 +441,7 @@ async def get_whatsapp_contacts(
         return contacts
         
     except Exception as e:
-        logger.error(f"Get WhatsApp contacts error: {str(e)}")
+        get_logger().error(f"Get WhatsApp contacts error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve contacts"
@@ -473,10 +464,10 @@ async def send_whatsapp_message(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         if session.status != "connected":
             raise WhatsAppError("Session is not connected")
@@ -490,19 +481,19 @@ async def send_whatsapp_message(
             current_user.id
         )
         
-        logger.info(f"Direct WhatsApp message sent: {current_user.email} - {to_number}")
+        get_logger().info(f"Direct WhatsApp message sent: {current_user.email} - {to_number}")
         
         return {"message": "Message sent successfully"}
         
     except Exception as e:
-        logger.error(f"Send WhatsApp message error: {str(e)}")
+        get_logger().error(f"Send WhatsApp message error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/sessions/{session_id}/stats", response_model=WhatsAppStats)
+@router.get("/sessions/{session_id}/stats")
 async def get_whatsapp_stats(
     session_id: UUID,
     date_from: Optional[datetime] = Query(None),
@@ -517,10 +508,10 @@ async def get_whatsapp_stats(
         session = await WhatsAppService.get_session_by_id(db, session_id)
         
         if not session:
-            raise NotFoundError("WhatsApp session not found")
+            raise RecordNotFoundError("WhatsApp session not found")
         
         if session.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         stats = await WhatsAppService.get_session_stats(
             db,
@@ -532,7 +523,7 @@ async def get_whatsapp_stats(
         return stats
         
     except Exception as e:
-        logger.error(f"Get WhatsApp stats error: {str(e)}")
+        get_logger().error(f"Get WhatsApp stats error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve WhatsApp statistics"
@@ -558,12 +549,12 @@ async def whatsapp_webhook(
             webhook_data
         )
         
-        logger.info(f"WhatsApp webhook received: {webhook_data.get('type', 'unknown')}")
+        get_logger().info(f"WhatsApp webhook received: {webhook_data.get('type', 'unknown')}")
         
         return {"status": "received"}
         
     except Exception as e:
-        logger.error(f"WhatsApp webhook error: {str(e)}")
+        get_logger().error(f"WhatsApp webhook error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to process webhook"
@@ -581,17 +572,17 @@ async def verify_webhook(
     """
     try:
         if await WhatsAppService.verify_webhook_token(hub_verify_token):
-            logger.info(f"Webhook verification successful")
+            get_logger().info(f"Webhook verification successful")
             return hub_challenge
         else:
-            logger.warning(f"Webhook verification failed")
+            get_logger().warning(f"Webhook verification failed")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Invalid verify token"
             )
             
     except Exception as e:
-        logger.error(f"Webhook verification error: {str(e)}")
+        get_logger().error(f"Webhook verification error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Webhook verification failed"
@@ -599,7 +590,7 @@ async def verify_webhook(
 
 
 # Admin endpoints
-@router.get("/admin/sessions", response_model=WhatsAppSessionList)
+@router.get("/admin/sessions")
 async def get_all_whatsapp_sessions(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -626,14 +617,14 @@ async def get_all_whatsapp_sessions(
         }
         
     except Exception as e:
-        logger.error(f"Get all WhatsApp sessions error: {str(e)}")
+        get_logger().error(f"Get all WhatsApp sessions error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve WhatsApp sessions"
         )
 
 
-@router.get("/admin/stats", response_model=WhatsAppStats)
+@router.get("/admin/stats")
 async def get_admin_whatsapp_stats(
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),
@@ -653,7 +644,7 @@ async def get_admin_whatsapp_stats(
         return stats
         
     except Exception as e:
-        logger.error(f"Get admin WhatsApp stats error: {str(e)}")
+        get_logger().error(f"Get admin WhatsApp stats error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve WhatsApp statistics"

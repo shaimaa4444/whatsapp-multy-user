@@ -13,7 +13,8 @@ from .endpoints import (
     files,
     ai,
     whatsapp,
-    admin
+    admin,
+    analytics
 )
 
 # Create main API router
@@ -72,6 +73,12 @@ api_router.include_router(
     admin.router,
     prefix="/admin",
     tags=["Admin"]
+)
+
+api_router.include_router(
+    analytics.router,
+    prefix="/analytics",
+    tags=["Analytics & Reports"]
 )
 
 __all__ = ["api_router"]

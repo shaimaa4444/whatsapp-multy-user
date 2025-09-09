@@ -10,7 +10,7 @@ from uuid import uuid4
 from datetime import datetime
 
 from fastapi import Request, Response, HTTPException, status
-from fastapi.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
@@ -19,16 +19,15 @@ from starlette.types import ASGIApp
 import httpx
 
 from app.core import (
-    logger,
+    get_logger,
     settings,
-    cache_manager,
+    get_cache_manager,
     publish_event,
     EventType
 )
 from app.core.exceptions import (
-    RateLimitError,
-    MaintenanceError,
-    APIError
+    UsageLimitExceededError,
+    BaseAppException
 )
 
 
@@ -230,13 +229,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             rate_key = f"rate_limit:global:ip:{client_ip}"
             
             # Get current count
-            current_count = await cache_manager.get(rate_key) or 0
+            current_count = await get_cache_manager().get(rate_key) or 0
             current_count = int(current_count)
             
             # Check if limit exceeded
             if current_count >= self.calls:
-                logger.warning(f"Rate limit exceeded for IP: {client_ip}")
-                raise RateLimitError(
+                get_logger().warning(f"Rate limit exceeded for IP: {client_ip}")
+                raise UsageLimitExceededError(
                     "Rate limit exceeded",
                     details={
                         "limit": self.calls,
@@ -246,16 +245,16 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 )
             
             # Increment counter
-            await cache_manager.set(
+            await get_cache_manager().set(
                 rate_key,
                 current_count + 1,
                 expire=self.period
             )
             
-        except RateLimitError:
+        except UsageLimitExceededError:
             raise
         except Exception as e:
-            logger.error(f"Rate limit check error: {str(e)}")
+            get_logger().error(f"Rate limit check error: {str(e)}")
             # Allow request if rate limiting fails
     
     async def _add_rate_limit_headers(self, request: Request, response: Response) -> None:
@@ -264,7 +263,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             client_ip = request.client.host if request.client else "unknown"
             rate_key = f"rate_limit:global:ip:{client_ip}"
             
-            current_count = await cache_manager.get(rate_key) or 0
+            current_count = await get_cache_manager().get(rate_key) or 0
             current_count = int(current_count)
             
             response.headers["X-RateLimit-Limit"] = str(self.calls)
@@ -272,7 +271,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             response.headers["X-RateLimit-Reset"] = str(int(time.time()) + self.period)
             
         except Exception as e:
-            logger.error(f"Add rate limit headers error: {str(e)}")
+            get_logger().error(f"Add rate limit headers error: {str(e)}")
 
 
 class MaintenanceMiddleware(BaseHTTPMiddleware):
@@ -280,7 +279,7 @@ class MaintenanceMiddleware(BaseHTTPMiddleware):
     
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Check if maintenance mode is enabled
-        maintenance_mode = await cache_manager.get("system:maintenance_mode")
+        maintenance_mode = await get_cache_manager().get("system:maintenance_mode")
         
         if maintenance_mode:
             # Allow access to certain paths during maintenance
@@ -291,9 +290,9 @@ class MaintenanceMiddleware(BaseHTTPMiddleware):
             ]
             
             if not any(request.url.path.startswith(path) for path in allowed_paths):
-                maintenance_info = await cache_manager.get("system:maintenance_info") or {}
+                maintenance_info = await get_cache_manager().get("system:maintenance_info") or {}
                 
-                raise MaintenanceError(
+                raise BaseAppException(
                     "System is under maintenance",
                     details={
                         "message": maintenance_info.get("message", "System maintenance in progress"),

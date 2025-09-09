@@ -1,9 +1,14 @@
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_, func
+from sqlalchemy import and_, or_, func, desc
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timedelta
+import uuid
+import secrets
 
 from app.models.user import User, UserProfile
+from app.core.security import get_password_hash
+from app.core.logging import get_logger
 from app.schemas.user import (
     UserUpdate, 
     UserResponse, 
@@ -12,13 +17,87 @@ from app.schemas.user import (
     UserList,
     UserStats
 )
-from app.core.logging import get_logger
 from app.core.config import settings
 
 logger = get_logger(__name__)
 
 class UserService:
     """User management service"""
+    
+    @staticmethod
+    async def create(
+        db: AsyncSession,
+        email: str,
+        password: str,
+        full_name: str,
+        phone_number: Optional[str] = None
+    ) -> User:
+        """Create a new user"""
+        try:
+            # Generate verification token
+            verification_token = secrets.token_urlsafe(32)
+            
+            # Create user instance
+            user = User(
+                email=email,
+                hashed_password=get_password_hash(password),
+                email_verification_token=verification_token,
+                is_active=True,
+                is_verified=False
+            )
+            
+            db.add(user)
+            await db.commit()
+            await db.refresh(user)
+            
+            # Create user profile with full_name and phone_number
+            if full_name:
+                # Split full_name into first_name and last_name
+                name_parts = full_name.strip().split(' ', 1)
+                first_name = name_parts[0] if name_parts else ''
+                last_name = name_parts[1] if len(name_parts) > 1 else ''
+                
+                profile = UserProfile(
+                    user_id=user.id,
+                    first_name=first_name,
+                    last_name=last_name,
+                    phone_number=phone_number
+                )
+                
+                db.add(profile)
+                await db.commit()
+                await db.refresh(profile)
+                
+                logger.info(f"User profile created: {first_name} {last_name}, phone: {phone_number}")
+            
+            logger.info(f"User created successfully: {email}")
+            return user
+            
+        except Exception as e:
+            await db.rollback()
+            logger.error(f"Error creating user {email}: {str(e)}")
+            raise e
+    
+    @staticmethod
+    async def get_by_email(db: AsyncSession, email: str) -> Optional[User]:
+        """Get user by email"""
+        from sqlalchemy import select
+        result = await db.execute(select(User).filter(User.email == email))
+        return result.scalar_one_or_none()
+    
+    @staticmethod
+    async def authenticate(db: Session, email: str, password: str) -> Optional[User]:
+        """Authenticate user with email and password"""
+        from app.core.security import verify_password
+        
+        user = await UserService.get_by_email(db, email)
+        if not user:
+            return None
+        
+        if not verify_password(password, user.hashed_password):
+            return None
+            
+        return user
     
     @staticmethod
     def get_user_by_id(db: Session, user_id: str) -> Optional[User]:
@@ -41,14 +120,12 @@ class UserService:
         ).first()
     
     @staticmethod
-    def get_user_by_phone(db: Session, phone_number: str) -> Optional[User]:
+    async def get_by_phone_number(db: Session, phone_number: str) -> Optional[User]:
         """Get user by phone number"""
-        return db.query(User).filter(
-            and_(
-                User.phone_number == phone_number,
-                User.is_deleted == False
-            )
-        ).first()
+        # Phone number is stored in UserProfile, not User model
+        from app.models.user import UserProfile
+        profile = db.query(UserProfile).filter(UserProfile.phone_number == phone_number).first()
+        return profile.user if profile else None
     
     @staticmethod
     def update_user(

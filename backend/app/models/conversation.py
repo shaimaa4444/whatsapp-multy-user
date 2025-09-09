@@ -82,8 +82,8 @@ class Conversation(Base):
     escalation_reason = Column(Text, nullable=True)
     
     # Relationships
-    user = relationship("User", back_populates="conversations")
-    messages = relationship("Message", back_populates="conversation", cascade="all, delete-orphan", order_by="Message.created_at")
+    user = relationship("User")  # Removed back_populates temporarily
+    messages = relationship("Message", cascade="all, delete-orphan", order_by="Message.created_at")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<Conversation(id={self.id}, customer_phone='{self.customer_phone}', status='{self.status.value}')>"

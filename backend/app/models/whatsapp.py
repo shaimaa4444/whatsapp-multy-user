@@ -54,7 +54,7 @@ class WhatsAppConnection(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     
     # Relationships
-    user = relationship("User", back_populates="whatsapp_connection")
+    user = relationship("User")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<WhatsAppConnection(id={self.id}, user_id={self.user_id}, status={self.status.value}, phone={self.phone_number})>"

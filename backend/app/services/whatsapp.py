@@ -4,6 +4,7 @@ WhatsApp Service
 Handles WhatsApp integration, message processing, and webhook management
 """
 
+from __future__ import annotations
 import asyncio
 import json
 import time
@@ -17,7 +18,7 @@ from app.core.logging import get_logger
 from app.models.conversation import Conversation
 from app.models.message import Message, MessageType, MessageDirection, MessageStatus
 from app.models.user import User
-from app.models.whatsapp import WhatsAppConnection, ConnectionStatus
+# Import moved to avoid circular import
 from app.schemas.whatsapp import (
     WhatsAppMessageResponse,
     WhatsAppConnectionResponse,
@@ -193,6 +194,8 @@ class WhatsAppService:
         user_id: int
     ) -> WhatsAppConnectionResponse:
         """Get WhatsApp connection status for user"""
+        from app.models.whatsapp import WhatsAppConnection, ConnectionStatus
+        
         if not self.db:
             raise ValueError("Database session required")
         
@@ -203,9 +206,10 @@ class WhatsAppService:
             connection = result.scalar_one_or_none()
             
             if not connection:
+                from app.schemas.whatsapp import ConnectionStatusEnum
                 return WhatsAppConnectionResponse(
                     user_id=user_id,
-                    status=ConnectionStatus.DISCONNECTED,
+                    status=ConnectionStatusEnum.DISCONNECTED,
                     phone_number=None,
                     connected_at=None,
                     last_seen=None,
@@ -223,9 +227,20 @@ class WhatsAppService:
                 connection.updated_at = datetime.utcnow()
                 await self.db.commit()
             
+            # Convert model enum to schema enum
+            from app.schemas.whatsapp import ConnectionStatusEnum
+            status_mapping = {
+                "pending": ConnectionStatusEnum.PENDING,
+                "connecting": ConnectionStatusEnum.CONNECTING,
+                "connected": ConnectionStatusEnum.CONNECTED,
+                "disconnected": ConnectionStatusEnum.DISCONNECTED,
+                "error": ConnectionStatusEnum.ERROR,
+                "expired": ConnectionStatusEnum.EXPIRED
+            }
+            
             return WhatsAppConnectionResponse(
                 user_id=user_id,
-                status=connection.status,
+                status=status_mapping.get(connection.status.value, ConnectionStatusEnum.DISCONNECTED),
                 phone_number=connection.phone_number,
                 whatsapp_business_account_id=connection.whatsapp_business_account_id,
                 connected_at=connection.connected_at,
@@ -242,6 +257,8 @@ class WhatsAppService:
         user_id: int
     ) -> WhatsAppQRResponse:
         """Generate QR code for WhatsApp connection"""
+        from app.models.whatsapp import WhatsAppConnection, ConnectionStatus
+        
         try:
             # Generate QR code via WhatsApp API
             qr_response = await self.whatsapp_client.generate_qr_code()
@@ -270,6 +287,8 @@ class WhatsAppService:
         limit: int = 50
     ) -> List[WhatsAppContactResponse]:
         """Get WhatsApp contacts"""
+        from app.models.whatsapp import WhatsAppConnection, ConnectionStatus
+        
         try:
             # Get connection
             connection = await self._get_user_connection(user_id)
@@ -589,6 +608,8 @@ class WhatsAppService:
     
     async def _get_user_connection(self, user_id: int) -> Optional[WhatsAppConnection]:
         """Get user's WhatsApp connection"""
+        from app.models.whatsapp import WhatsAppConnection, ConnectionStatus
+        
         if not self.db:
             return None
         
@@ -605,6 +626,8 @@ class WhatsAppService:
         business_account_id: Optional[str] = None
     ):
         """Update or create connection record"""
+        from app.models.whatsapp import WhatsAppConnection, ConnectionStatus
+        
         if not self.db:
             return
         

@@ -1,0 +1,289 @@
+groups:
+  - name: saas_whatsapp_alerts
+    rules:
+      # Application Health Alerts
+      - alert: ApplicationDown
+        expr: up{job="saas-whatsapp-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: saas-whatsapp
+        annotations:
+          summary: "SaaS WhatsApp application is down"
+          description: "The SaaS WhatsApp application has been down for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: |
+          (
+            rate(http_requests_total{status_code=~"5.."}[5m]) /
+            rate(http_requests_total[5m])
+          ) * 100 > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: saas-whatsapp
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value }}% for the last 5 minutes."
+
+      - alert: HighResponseTime
+        expr: |
+          histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+          service: saas-whatsapp
+        annotations:
+          summary: "High response time detected"
+          description: "95th percentile response time is {{ $value }}s for the last 5 minutes."
+
+      # Database Alerts
+      - alert: DatabaseConnectionsHigh
+        expr: database_connections_active > 80
+        for: 5m
+        labels:
+          severity: warning
+          service: database
+        annotations:
+          summary: "High number of database connections"
+          description: "Database has {{ $value }} active connections."
+
+      - alert: DatabaseDown
+        expr: database_health_status == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: database
+        annotations:
+          summary: "Database is down"
+          description: "Database health check is failing."
+
+      - alert: SlowDatabaseQueries
+        expr: database_query_duration_seconds > 5
+        for: 2m
+        labels:
+          severity: warning
+          service: database
+        annotations:
+          summary: "Slow database queries detected"
+          description: "Database queries are taking {{ $value }}s on average."
+
+      # Redis Alerts
+      - alert: RedisDown
+        expr: redis_health_status == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: redis
+        annotations:
+          summary: "Redis is down"
+          description: "Redis health check is failing."
+
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_usage_percent > 90
+        for: 5m
+        labels:
+          severity: warning
+          service: redis
+        annotations:
+          summary: "Redis memory usage is high"
+          description: "Redis memory usage is {{ $value }}%."
+
+      # System Resource Alerts
+      - alert: HighCPUUsage
+        expr: system_cpu_usage_percent > 80
+        for: 10m
+        labels:
+          severity: warning
+          service: system
+        annotations:
+          summary: "High CPU usage detected"
+          description: "CPU usage is {{ $value }}% for the last 10 minutes."
+
+      - alert: HighMemoryUsage
+        expr: system_memory_usage_percent > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: system
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is {{ $value }}% for the last 5 minutes."
+
+      - alert: HighDiskUsage
+        expr: system_disk_usage_percent > 90
+        for: 5m
+        labels:
+          severity: critical
+          service: system
+        annotations:
+          summary: "High disk usage detected"
+          description: "Disk usage is {{ $value }}%."
+
+      - alert: LowDiskSpace
+        expr: system_disk_free_bytes < 1073741824  # 1GB
+        for: 5m
+        labels:
+          severity: critical
+          service: system
+        annotations:
+          summary: "Low disk space"
+          description: "Only {{ $value | humanize1024 }}B of disk space remaining."
+
+      # WhatsApp API Alerts
+      - alert: WhatsAppAPIDown
+        expr: whatsapp_api_health_status == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: whatsapp-api
+        annotations:
+          summary: "WhatsApp API is down"
+          description: "WhatsApp API health check is failing."
+
+      - alert: WhatsAppAPIHighErrorRate
+        expr: |
+          (
+            rate(whatsapp_api_calls_total{status="error"}[5m]) /
+            rate(whatsapp_api_calls_total[5m])
+          ) * 100 > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: whatsapp-api
+        annotations:
+          summary: "High WhatsApp API error rate"
+          description: "WhatsApp API error rate is {{ $value }}%."
+
+      - alert: WhatsAppRateLimitExceeded
+        expr: rate(whatsapp_rate_limit_exceeded_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+          service: whatsapp-api
+        annotations:
+          summary: "WhatsApp rate limit exceeded"
+          description: "WhatsApp API rate limit is being exceeded frequently."
+
+      # AI Service Alerts
+      - alert: AIServiceDown
+        expr: ai_service_health_status == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: ai-service
+        annotations:
+          summary: "AI service is down"
+          description: "AI service health check is failing."
+
+      - alert: AIServiceHighLatency
+        expr: ai_request_duration_seconds > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: ai-service
+        annotations:
+          summary: "AI service high latency"
+          description: "AI service response time is {{ $value }}s."
+
+      # Business Metrics Alerts
+      - alert: LowUserActivity
+        expr: rate(user_logins_total[1h]) < 10
+        for: 30m
+        labels:
+          severity: warning
+          service: business
+        annotations:
+          summary: "Low user activity detected"
+          description: "User login rate is {{ $value }} per hour."
+
+      - alert: HighSubscriptionCancellations
+        expr: rate(subscription_cancellations_total[1h]) > 5
+        for: 15m
+        labels:
+          severity: warning
+          service: business
+        annotations:
+          summary: "High subscription cancellation rate"
+          description: "Subscription cancellation rate is {{ $value }} per hour."
+
+      # Security Alerts
+      - alert: HighFailedLoginAttempts
+        expr: rate(failed_login_attempts_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+          service: security
+        annotations:
+          summary: "High failed login attempts"
+          description: "Failed login attempt rate is {{ $value }} per minute."
+
+      - alert: SuspiciousActivity
+        expr: rate(security_events_total{type="suspicious"}[5m]) > 1
+        for: 1m
+        labels:
+          severity: critical
+          service: security
+        annotations:
+          summary: "Suspicious activity detected"
+          description: "Suspicious security events detected at rate {{ $value }} per minute."
+
+      # Cache Performance Alerts
+      - alert: LowCacheHitRate
+        expr: |
+          (
+            rate(cache_hits_total[5m]) /
+            (rate(cache_hits_total[5m]) + rate(cache_misses_total[5m]))
+          ) * 100 < 70
+        for: 10m
+        labels:
+          severity: warning
+          service: cache
+        annotations:
+          summary: "Low cache hit rate"
+          description: "Cache hit rate is {{ $value }}%."
+
+      # Rate Limiting Alerts
+      - alert: HighRateLimitExceeded
+        expr: rate(rate_limit_exceeded_total[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: rate-limiting
+        annotations:
+          summary: "High rate limit exceeded events"
+          description: "Rate limit exceeded events occurring at {{ $value }} per minute."
+
+  - name: infrastructure_alerts
+    rules:
+      # Container/Pod Alerts
+      - alert: ContainerRestarting
+        expr: increase(container_restarts_total[1h]) > 3
+        for: 5m
+        labels:
+          severity: warning
+          service: infrastructure
+        annotations:
+          summary: "Container restarting frequently"
+          description: "Container {{ $labels.container }} has restarted {{ $value }} times in the last hour."
+
+      - alert: PodCrashLooping
+        expr: rate(container_restarts_total[15m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: infrastructure
+        annotations:
+          summary: "Pod is crash looping"
+          description: "Pod {{ $labels.pod }} is crash looping."
+
+      # Network Alerts
+      - alert: HighNetworkLatency
+        expr: network_latency_seconds > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          service: network
+        annotations:
+          summary: "High network latency"
+          description: "Network latency is {{ $value }}s."

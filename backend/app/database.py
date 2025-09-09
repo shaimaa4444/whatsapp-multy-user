@@ -4,31 +4,46 @@ from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
 from typing import Generator
 import asyncio
+import os
 from loguru import logger
 
-from app.config import get_settings
+from app.core.config import get_settings
 
 settings = get_settings()
 
+# دعم Supabase
+SUPABASE_DATABASE_URL = os.getenv("SUPABASE_DATABASE_URL")
+if SUPABASE_DATABASE_URL:
+    DATABASE_URL = SUPABASE_DATABASE_URL
+    logger.info("🔗 استخدام Supabase Database")
+else:
+    DATABASE_URL = settings.DATABASE_URL
+    logger.info("🔗 استخدام Database URL من الإعدادات")
+
 # Create SQLAlchemy engine
-if settings.database_url.startswith("sqlite"):
+if DATABASE_URL.startswith("sqlite"):
     # SQLite configuration for testing
     engine = create_engine(
-        settings.database_url,
+        DATABASE_URL,
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
-        echo=settings.database_echo
+        echo=settings.DATABASE_ECHO
     )
+    logger.info("🗄️ استخدام SQLite Database")
 else:
-    # PostgreSQL configuration for production
+    # PostgreSQL/Supabase configuration for production
     engine = create_engine(
-        settings.database_url,
-        echo=settings.database_echo,
-        pool_size=10,
-        max_overflow=20,
+        DATABASE_URL,
+        echo=settings.DATABASE_ECHO,
+        pool_size=settings.DATABASE_POOL_SIZE,
+        max_overflow=settings.DATABASE_MAX_OVERFLOW,
         pool_pre_ping=True,
-        pool_recycle=3600
+        pool_recycle=settings.DATABASE_POOL_RECYCLE
     )
+    if "supabase.co" in DATABASE_URL:
+        logger.info("🚀 استخدام Supabase PostgreSQL Database")
+    else:
+        logger.info("🐘 استخدام PostgreSQL Database")
 
 # Create SessionLocal class
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

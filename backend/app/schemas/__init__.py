@@ -58,7 +58,53 @@ from .billing import (
     UsageResponse,
     UsageCreate,
     BillingResponse,
-    SubscriptionResponse
+    SubscriptionResponse,
+    SubscriptionCreate,
+    SubscriptionUpdate,
+    SubscriptionPlanResponse,
+    BillingDashboardResponse
+)
+
+# Conversation schemas
+# Message schemas
+from .message import (
+    MessageResponse,
+    MessageCreate,
+    MessageUpdate,
+    MessageListResponse,
+    MessageSearchRequest,
+    MessageSearchResponse,
+    MessageStatsResponse,
+    MessageExportRequest,
+    MessageExportResponse
+)
+
+from .conversation import (
+    ConversationBase,
+    ConversationCreate,
+    ConversationUpdate,
+    ConversationResponse,
+    ConversationListResponse,
+    ConversationStatsResponse,
+    ConversationAction,
+    ConversationCloseRequest,
+    ConversationEscalateRequest,
+    ConversationAssignRequest,
+    ConversationTagRequest,
+    ConversationSearchRequest,
+    ConversationSearchResponse,
+    ConversationBulkAction,
+    ConversationBulkResponse,
+    ConversationExportRequest,
+    ConversationExportResponse,
+    ConversationAnalytics,
+    ConversationAISettings,
+    ConversationAIResponse,
+    ConversationTemplate,
+    ConversationTemplateResponse,
+    ConversationStatus,
+    ConversationPriority,
+    ConversationCategory
 )
 
 __all__ = [
@@ -103,4 +149,42 @@ __all__ = [
     "SummaryType",
     "AIModel",
     "EmbeddingModel",
+    
+    # Message schemas
+    "MessageResponse",
+    "MessageCreate",
+    "MessageUpdate",
+    "MessageListResponse",
+    "MessageSearchRequest",
+    "MessageSearchResponse",
+    "MessageStatsResponse",
+    "MessageExportRequest",
+    "MessageExportResponse",
+    
+    # Conversation schemas
+    "ConversationBase",
+    "ConversationCreate",
+    "ConversationUpdate",
+    "ConversationResponse",
+    "ConversationListResponse",
+    "ConversationStatsResponse",
+    "ConversationAction",
+    "ConversationCloseRequest",
+    "ConversationEscalateRequest",
+    "ConversationAssignRequest",
+    "ConversationTagRequest",
+    "ConversationSearchRequest",
+    "ConversationSearchResponse",
+    "ConversationBulkAction",
+    "ConversationBulkResponse",
+    "ConversationExportRequest",
+    "ConversationExportResponse",
+    "ConversationAnalytics",
+    "ConversationAISettings",
+    "ConversationAIResponse",
+    "ConversationTemplate",
+    "ConversationTemplateResponse",
+    "ConversationStatus",
+    "ConversationPriority",
+    "ConversationCategory",
 ]

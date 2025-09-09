@@ -3,6 +3,11 @@ from typing import List, Optional, Dict, Any, Union
 from datetime import datetime
 from enum import Enum
 
+# Date Range Model
+class DateRange(BaseModel):
+    start_date: datetime
+    end_date: datetime
+
 # Enums
 class AIModelType(str, Enum):
     CHAT = "chat"

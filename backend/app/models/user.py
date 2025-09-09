@@ -42,11 +42,14 @@ class User(Base):
     password_reset_expires = Column(DateTime(timezone=True), nullable=True)
     
     # Relationships
-    profile = relationship("UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
-    subscriptions = relationship("Subscription", back_populates="user", cascade="all, delete-orphan")
-    conversations = relationship("Conversation", back_populates="user", cascade="all, delete-orphan")
-    file_uploads = relationship("FileUpload", back_populates="user", cascade="all, delete-orphan")
-    whatsapp_connection = relationship("WhatsAppConnection", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    profile = relationship("UserProfile", uselist=False, cascade="all, delete-orphan")  # Removed back_populates temporarily
+    # Note: Other relationships commented out temporarily to avoid circular import issues
+    # subscriptions = relationship("Subscription", back_populates="user", cascade="all, delete-orphan")
+    # conversations = relationship("Conversation", back_populates="user", cascade="all, delete-orphan")
+    # file_uploads = relationship("FileUpload", back_populates="user", cascade="all, delete-orphan")
+    # whatsapp_connections = relationship("WhatsAppConnection", back_populates="user", cascade="all, delete-orphan")
+    # ai_usage = relationship("AIUsage", back_populates="user", cascade="all, delete-orphan")
+    # ai_settings = relationship("AISettings", back_populates="user", uselist=False, cascade="all, delete-orphan")
     
     def __repr__(self):
         return f"<User(id={self.id}, email='{self.email}', username='{self.username}')>"
@@ -137,7 +140,7 @@ class UserProfile(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="profile")
+    user = relationship("User")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<UserProfile(user_id={self.user_id}, name='{self.first_name} {self.last_name}')>"

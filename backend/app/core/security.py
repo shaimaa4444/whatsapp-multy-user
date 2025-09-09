@@ -45,7 +45,7 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None,
     scopes: list[str] = None
 ) -> str:
-    """Create JWT access token"""
+    """Create JWT access token with JTI for revocation support"""
     to_encode = data.copy()
     
     if expires_delta:
@@ -53,10 +53,14 @@ def create_access_token(
     else:
         expire = datetime.utcnow() + timedelta(minutes=settings.access_token_expire_minutes)
     
+    # Generate unique token ID for revocation support
+    token_id = secrets.token_urlsafe(32)
+    
     to_encode.update({
         "exp": expire,
         "iat": datetime.utcnow(),
         "type": "access",
+        "jti": token_id,
         "scopes": scopes or ["read"]
     })
     
@@ -94,7 +98,7 @@ def create_refresh_token(
     
     return encoded_jwt
 
-def verify_token(token: str) -> dict:
+def verify_token(token: str, token_type: str = "access") -> dict:
     """Verify and decode JWT token"""
     try:
         payload = jwt.decode(
@@ -102,6 +106,24 @@ def verify_token(token: str) -> dict:
             settings.secret_key,
             algorithms=[settings.algorithm]
         )
+        
+        # Check token type if specified
+        if token_type and payload.get("type") != token_type:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Invalid token type. Expected: {token_type}",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        
+        # Check if token is blacklisted (for logout functionality)
+        token_id = payload.get("jti")
+        if token_id and is_token_blacklisted(token_id):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token has been revoked",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        
         return payload
     except JWTError:
         raise HTTPException(
@@ -412,3 +434,153 @@ def add_security_headers(response):
     for header, value in SECURITY_HEADERS.items():
         response.headers[header] = value
     return response
+
+
+# Token Blacklist Management
+_token_blacklist = set()
+
+def blacklist_token(token_id: str, expires_at: int = None):
+    """Add token to blacklist"""
+    _token_blacklist.add(token_id)
+    # In production, use Redis with TTL based on expires_at
+
+def is_token_blacklisted(token_id: str) -> bool:
+    """Check if token is blacklisted"""
+    return token_id in _token_blacklist
+
+def clear_expired_tokens():
+    """Clear expired tokens from blacklist (should be run periodically)"""
+    # In production, Redis handles TTL automatically
+    pass
+
+
+def create_access_token_with_jti(
+    data: dict, 
+    expires_delta: Optional[timedelta] = None,
+    scopes: list[str] = None
+) -> tuple[str, str]:
+    """Create JWT access token with unique JTI (JWT ID)"""
+    to_encode = data.copy()
+    
+    if expires_delta:
+        expire = datetime.utcnow() + expires_delta
+    else:
+        expire = datetime.utcnow() + timedelta(minutes=settings.access_token_expire_minutes)
+    
+    # Generate unique token ID
+    token_id = secrets.token_urlsafe(32)
+    
+    to_encode.update({
+        "exp": expire,
+        "iat": datetime.utcnow(),
+        "type": "access",
+        "jti": token_id,
+        "scopes": scopes or ["read"]
+    })
+    
+    encoded_jwt = jwt.encode(
+        to_encode, 
+        settings.secret_key, 
+        algorithm=settings.algorithm
+    )
+    
+    return encoded_jwt, token_id
+
+
+def revoke_token(token: str) -> bool:
+    """Revoke a JWT token by adding it to blacklist"""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[settings.algorithm],
+            options={"verify_exp": False}  # Don't verify expiration for revocation
+        )
+        
+        token_id = payload.get("jti")
+        if token_id:
+            blacklist_token(token_id, payload.get("exp"))
+            return True
+        return False
+        
+    except JWTError:
+        return False
+
+
+def get_token_info(token: str) -> Optional[dict]:
+    """Get token information without validation"""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[settings.algorithm],
+            options={"verify_exp": False, "verify_signature": False}
+        )
+        return payload
+    except JWTError:
+        return None
+
+
+def is_token_expired(token: str) -> bool:
+    """Check if token is expired"""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[settings.algorithm],
+            options={"verify_exp": False}
+        )
+        
+        exp = payload.get("exp")
+        if exp:
+            return datetime.utcnow().timestamp() > exp
+        return False
+        
+    except JWTError:
+        return True
+
+
+def validate_token_strength(token: str) -> dict:
+    """Validate token security strength"""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[settings.algorithm],
+            options={"verify_exp": False}
+        )
+        
+        issued_at = payload.get("iat")
+        expires_at = payload.get("exp")
+        token_type = payload.get("type")
+        scopes = payload.get("scopes", [])
+        
+        # Calculate token lifetime
+        lifetime = expires_at - issued_at if (expires_at and issued_at) else 0
+        
+        # Security checks
+        checks = {
+            "has_jti": bool(payload.get("jti")),
+            "has_scopes": len(scopes) > 0,
+            "appropriate_lifetime": lifetime <= 3600,  # Max 1 hour for access tokens
+            "valid_type": token_type in ["access", "refresh"],
+            "not_expired": not is_token_expired(token),
+            "not_blacklisted": not is_token_blacklisted(payload.get("jti", ""))
+        }
+        
+        security_score = sum(checks.values()) / len(checks) * 100
+        
+        return {
+            "security_score": security_score,
+            "checks": checks,
+            "lifetime_seconds": lifetime,
+            "token_type": token_type,
+            "scopes": scopes
+        }
+        
+    except JWTError:
+        return {
+            "security_score": 0,
+            "checks": {},
+            "error": "Invalid token"
+        }

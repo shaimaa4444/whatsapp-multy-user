@@ -14,48 +14,47 @@ from app.core import (
     get_db,
     get_current_active_user,
     get_current_superuser,
-    logger,
+    get_logger,
     publish_event,
     EventType,
-    cache_manager
+    get_cache_manager
 )
 from app.models import User, Conversation, Message
 from app.schemas import (
-    AIResponseRequest,
-    AIResponseResponse,
+    AIQueryRequest,
+    AIQueryResponse,
     AIModelResponse,
-    AIModelList,
-    AIPromptTemplate,
-    AIPromptTemplateCreate,
-    AIPromptTemplateUpdate,
-    AIPromptTemplateList,
-    AIStats,
-    AIKnowledgeBase,
-    AIKnowledgeBaseCreate,
-    AIKnowledgeBaseUpdate,
-    AIKnowledgeBaseList,
-    AITrainingData,
-    AIAnalyticsResponse
+    AISettingsResponse,
+    AISettingsUpdate,
+    ConversationSummaryRequest,
+    ConversationSummaryResponse,
+    AIAnalyticsResponse,
+    KnowledgeBaseSearchRequest,
+    KnowledgeBaseSearchResponse,
+    RAGQueryRequest,
+    RAGQueryResponse,
+    EmbeddingRequest,
+    EmbeddingResponse
 )
 from app.services import (
-    AIService,
     ConversationService,
-    MessageService,
-    FileService
+    FileService,
+    AIService
 )
 from app.core.exceptions import (
-    NotFoundError,
+    FileNotFoundError,
     ValidationError,
-    PermissionError,
-    AIServiceError
+    InsufficientPermissionsError,
+    RecordNotFoundError
 )
 
 router = APIRouter()
+logger = get_logger(__name__)
 
 
-@router.post("/generate-response", response_model=AIResponseResponse)
+@router.post("/generate-response", response_model=AIQueryResponse)
 async def generate_ai_response(
-    request: AIResponseRequest,
+    request: AIQueryRequest,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
@@ -70,7 +69,7 @@ async def generate_ai_response(
         )
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         # Generate AI response
         response = await AIService.generate_response(
@@ -109,19 +108,19 @@ async def generate_ai_response(
             user_id=current_user.id
         )
         
-        logger.info(f"AI response generated: {current_user.email} - {response['model']}")
+        get_logger().info(f"AI response generated: {current_user.email} - {response['model']}")
         
         return response
         
     except Exception as e:
-        logger.error(f"Generate AI response error: {str(e)}")
+        get_logger().error(f"Generate AI response error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/models", response_model=AIModelList)
+@router.get("/models", response_model=list[AIModelResponse])
 async def get_ai_models(
     current_user: User = Depends(get_current_active_user)
 ) -> Dict[str, Any]:
@@ -137,7 +136,7 @@ async def get_ai_models(
         }
         
     except Exception as e:
-        logger.error(f"Get AI models error: {str(e)}")
+        get_logger().error(f"Get AI models error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve AI models"
@@ -156,19 +155,19 @@ async def get_ai_model(
         model = await AIService.get_model_details(model_id, current_user.id)
         
         if not model:
-            raise NotFoundError("AI model not found")
+            raise RecordNotFoundError("AI model not found")
         
         return model
         
     except Exception as e:
-        logger.error(f"Get AI model error: {str(e)}")
+        get_logger().error(f"Get AI model error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         )
 
 
-@router.get("/prompt-templates", response_model=AIPromptTemplateList)
+@router.get("/prompt-templates", response_model=list[dict])
 async def get_prompt_templates(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -198,19 +197,19 @@ async def get_prompt_templates(
         }
         
     except Exception as e:
-        logger.error(f"Get prompt templates error: {str(e)}")
+        get_logger().error(f"Get prompt templates error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve prompt templates"
         )
 
 
-@router.post("/prompt-templates", response_model=AIPromptTemplate, status_code=status.HTTP_201_CREATED)
+@router.post("/prompt-templates", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def create_prompt_template(
-    template_data: AIPromptTemplateCreate,
+    template_data: dict,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> AIPromptTemplate:
+) -> dict:
     """
     Create new prompt template
     """
@@ -230,19 +229,19 @@ async def create_prompt_template(
         return template
         
     except Exception as e:
-        logger.error(f"Create prompt template error: {str(e)}")
+        get_logger().error(f"Create prompt template error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/prompt-templates/{template_id}", response_model=AIPromptTemplate)
+@router.get("/prompt-templates/{template_id}", response_model=dict)
 async def get_prompt_template(
     template_id: UUID,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> AIPromptTemplate:
+) -> dict:
     """
     Get prompt template by ID
     """
@@ -252,7 +251,7 @@ async def get_prompt_template(
         )
         
         if not template:
-            raise NotFoundError("Prompt template not found")
+            raise RecordNotFoundError("Prompt template not found")
         
         return template
         
@@ -264,13 +263,13 @@ async def get_prompt_template(
         )
 
 
-@router.put("/prompt-templates/{template_id}", response_model=AIPromptTemplate)
+@router.put("/prompt-templates/{template_id}", response_model=dict)
 async def update_prompt_template(
     template_id: UUID,
-    template_data: AIPromptTemplateUpdate,
+    template_data: dict,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> AIPromptTemplate:
+) -> dict:
     """
     Update prompt template
     """
@@ -280,7 +279,7 @@ async def update_prompt_template(
         )
         
         if not template:
-            raise NotFoundError("Prompt template not found")
+            raise RecordNotFoundError("Prompt template not found")
         
         updated_template = await AIService.update_prompt_template(
             db,
@@ -293,7 +292,7 @@ async def update_prompt_template(
         return updated_template
         
     except Exception as e:
-        logger.error(f"Update prompt template error: {str(e)}")
+        get_logger().error(f"Update prompt template error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -315,7 +314,7 @@ async def delete_prompt_template(
         )
         
         if not template:
-            raise NotFoundError("Prompt template not found")
+            raise RecordNotFoundError("Prompt template not found")
         
         await AIService.delete_prompt_template(db, template_id)
         
@@ -324,14 +323,14 @@ async def delete_prompt_template(
         return {"message": "Prompt template deleted successfully"}
         
     except Exception as e:
-        logger.error(f"Delete prompt template error: {str(e)}")
+        get_logger().error(f"Delete prompt template error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/knowledge-bases", response_model=AIKnowledgeBaseList)
+@router.get("/knowledge-bases", response_model=list[dict])
 async def get_knowledge_bases(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -359,20 +358,20 @@ async def get_knowledge_bases(
         }
         
     except Exception as e:
-        logger.error(f"Get knowledge bases error: {str(e)}")
+        get_logger().error(f"Get knowledge bases error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve knowledge bases"
         )
 
 
-@router.post("/knowledge-bases", response_model=AIKnowledgeBase, status_code=status.HTTP_201_CREATED)
+@router.post("/knowledge-bases", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def create_knowledge_base(
-    kb_data: AIKnowledgeBaseCreate,
+    kb_data: dict,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> AIKnowledgeBase:
+) -> dict:
     """
     Create new knowledge base
     """
@@ -397,19 +396,19 @@ async def create_knowledge_base(
         return knowledge_base
         
     except Exception as e:
-        logger.error(f"Create knowledge base error: {str(e)}")
+        get_logger().error(f"Create knowledge base error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/knowledge-bases/{kb_id}", response_model=AIKnowledgeBase)
+@router.get("/knowledge-bases/{kb_id}", response_model=dict)
 async def get_knowledge_base(
     kb_id: UUID,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> AIKnowledgeBase:
+) -> dict:
     """
     Get knowledge base by ID
     """
@@ -419,7 +418,7 @@ async def get_knowledge_base(
         )
         
         if not knowledge_base:
-            raise NotFoundError("Knowledge base not found")
+            raise RecordNotFoundError("Knowledge base not found")
         
         return knowledge_base
         
@@ -431,13 +430,13 @@ async def get_knowledge_base(
         )
 
 
-@router.put("/knowledge-bases/{kb_id}", response_model=AIKnowledgeBase)
+@router.put("/knowledge-bases/{kb_id}", response_model=dict)
 async def update_knowledge_base(
     kb_id: UUID,
-    kb_data: AIKnowledgeBaseUpdate,
+    kb_data: dict,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> AIKnowledgeBase:
+) -> dict:
     """
     Update knowledge base
     """
@@ -447,7 +446,7 @@ async def update_knowledge_base(
         )
         
         if not knowledge_base:
-            raise NotFoundError("Knowledge base not found")
+            raise RecordNotFoundError("Knowledge base not found")
         
         updated_kb = await AIService.update_knowledge_base(
             db,
@@ -460,7 +459,7 @@ async def update_knowledge_base(
         return updated_kb
         
     except Exception as e:
-        logger.error(f"Update knowledge base error: {str(e)}")
+        get_logger().error(f"Update knowledge base error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -482,7 +481,7 @@ async def delete_knowledge_base(
         )
         
         if not knowledge_base:
-            raise NotFoundError("Knowledge base not found")
+            raise RecordNotFoundError("Knowledge base not found")
         
         await AIService.delete_knowledge_base(db, kb_id)
         
@@ -491,7 +490,7 @@ async def delete_knowledge_base(
         return {"message": "Knowledge base deleted successfully"}
         
     except Exception as e:
-        logger.error(f"Delete knowledge base error: {str(e)}")
+        get_logger().error(f"Delete knowledge base error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -501,8 +500,8 @@ async def delete_knowledge_base(
 @router.post("/knowledge-bases/{kb_id}/upload")
 async def upload_to_knowledge_base(
     kb_id: UUID,
-    file: UploadFile = File(...),
     background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ) -> Dict[str, str]:
@@ -515,7 +514,7 @@ async def upload_to_knowledge_base(
         )
         
         if not knowledge_base:
-            raise NotFoundError("Knowledge base not found")
+            raise RecordNotFoundError("Knowledge base not found")
         
         # Validate file type
         allowed_types = ["text/plain", "application/pdf", "application/msword", 
@@ -541,7 +540,7 @@ async def upload_to_knowledge_base(
         return {"message": "Document uploaded and processing started"}
         
     except Exception as e:
-        logger.error(f"Upload to knowledge base error: {str(e)}")
+        get_logger().error(f"Upload to knowledge base error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -565,7 +564,7 @@ async def search_knowledge_base(
         )
         
         if not knowledge_base:
-            raise NotFoundError("Knowledge base not found")
+            raise RecordNotFoundError("Knowledge base not found")
         
         results = await AIService.search_knowledge_base(
             kb_id,
@@ -580,7 +579,7 @@ async def search_knowledge_base(
         }
         
     except Exception as e:
-        logger.error(f"Search knowledge base error: {str(e)}")
+        get_logger().error(f"Search knowledge base error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to search knowledge base"
@@ -589,7 +588,7 @@ async def search_knowledge_base(
 
 @router.post("/train")
 async def train_ai_model(
-    training_data: AITrainingData,
+    training_data: dict,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
@@ -649,7 +648,7 @@ async def get_ai_analytics(
         )
 
 
-@router.get("/stats", response_model=AIStats)
+@router.get("/stats", response_model=AIAnalyticsResponse)
 async def get_ai_stats(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
@@ -705,7 +704,7 @@ async def get_admin_ai_analytics(
         )
 
 
-@router.get("/admin/stats", response_model=AIStats)
+@router.get("/admin/stats", response_model=AIAnalyticsResponse)
 async def get_admin_ai_stats(
     current_user: User = Depends(get_current_superuser),
     db: AsyncSession = Depends(get_db)

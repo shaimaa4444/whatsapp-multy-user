@@ -17,15 +17,15 @@ from pydantic import BaseModel, Field
 from app.core import (
     get_db,
     settings,
-    logger,
-    cache_manager
+    get_logger,
+    get_cache_manager
 )
 from app.models import User, Subscription, Conversation
 from app.core.exceptions import (
     AuthenticationError,
     AuthorizationError,
     ValidationError,
-    RateLimitError
+    UsageLimitExceededError
 )
 from app.core.security import verify_token
 from app.services import UserService, SubscriptionService
@@ -52,7 +52,7 @@ class FilterParams(BaseModel):
     """Common filter parameters"""
     search: Optional[str] = Field(default=None, description="Search query")
     sort_by: Optional[str] = Field(default="created_at", description="Sort field")
-    sort_order: str = Field(default="desc", regex="^(asc|desc)$", description="Sort order")
+    sort_order: str = Field(default="desc", pattern="^(asc|desc)$", description="Sort order")
     date_from: Optional[datetime] = Field(default=None, description="Filter from date")
     date_to: Optional[datetime] = Field(default=None, description="Filter to date")
 
@@ -110,7 +110,7 @@ async def get_current_user(
         
         # Check cache first
         cache_key = f"user:{user_id}"
-        cached_user = await cache_manager.get(cache_key)
+        cached_user = await get_cache_manager().get(cache_key)
         
         if cached_user:
             return User(**cached_user)
@@ -124,7 +124,7 @@ async def get_current_user(
             raise AuthenticationError("User account is disabled")
         
         # Cache user for 5 minutes
-        await cache_manager.set(
+        await get_cache_manager().set(
             cache_key,
             user.dict(),
             expire=300
@@ -137,7 +137,7 @@ async def get_current_user(
     except jwt.InvalidTokenError:
         raise AuthenticationError("Invalid token")
     except Exception as e:
-        logger.error(f"Authentication error: {str(e)}")
+        get_logger().error(f"Authentication error: {str(e)}")
         raise AuthenticationError("Authentication failed")
 
 
@@ -172,7 +172,7 @@ async def get_user_subscription(
     try:
         # Check cache first
         cache_key = f"user_subscription:{current_user.id}"
-        cached_subscription = await cache_manager.get(cache_key)
+        cached_subscription = await get_cache_manager().get(cache_key)
         
         if cached_subscription:
             return Subscription(**cached_subscription) if cached_subscription else None
@@ -183,7 +183,7 @@ async def get_user_subscription(
         )
         
         # Cache subscription for 10 minutes
-        await cache_manager.set(
+        await get_cache_manager().set(
             cache_key,
             subscription.dict() if subscription else None,
             expire=600
@@ -192,7 +192,7 @@ async def get_user_subscription(
         return subscription
         
     except Exception as e:
-        logger.error(f"Get user subscription error: {str(e)}")
+        get_logger().error(f"Get user subscription error: {str(e)}")
         return None
 
 
@@ -245,7 +245,7 @@ async def check_subscription_access(
         return feature in allowed_features
         
     except Exception as e:
-        logger.error(f"Check subscription access error: {str(e)}")
+        get_logger().error(f"Check subscription access error: {str(e)}")
         return False
 
 
@@ -295,7 +295,7 @@ async def get_conversation_access(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Get conversation access error: {str(e)}")
+        get_logger().error(f"Get conversation access error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to check conversation access"
@@ -319,7 +319,7 @@ async def check_rate_limit(
             rate_key = f"rate_limit:{limit_type}:ip:{client_ip}"
         
         # Get current count
-        current_count = await cache_manager.get(rate_key) or 0
+        current_count = await get_cache_manager().get(rate_key) or 0
         current_count = int(current_count)
         
         # Calculate reset time
@@ -328,7 +328,7 @@ async def check_rate_limit(
         # Check if limit exceeded
         if current_count >= max_requests:
             retry_after = window_seconds
-            raise RateLimitError(
+            raise UsageLimitExceededError(
                 f"Rate limit exceeded for {limit_type}",
                 details={
                     "limit": max_requests,
@@ -339,7 +339,7 @@ async def check_rate_limit(
             )
         
         # Increment counter
-        await cache_manager.set(
+        await get_cache_manager().set(
             rate_key,
             current_count + 1,
             expire=window_seconds
@@ -351,10 +351,10 @@ async def check_rate_limit(
             reset_time=reset_time
         )
         
-    except RateLimitError:
+    except UsageLimitExceededError:
         raise
     except Exception as e:
-        logger.error(f"Rate limit check error: {str(e)}")
+        get_logger().error(f"Rate limit check error: {str(e)}")
         # Allow request if rate limiting fails
         return RateLimitInfo(
             limit=max_requests,
@@ -427,10 +427,10 @@ async def log_api_access(
             log_data["user_email"] = current_user.email
         
         # Log to audit system
-        logger.info(f"API Access: {action}", extra=log_data)
+        get_logger().info(f"API Access: {action}", extra=log_data)
         
     except Exception as e:
-        logger.error(f"Log API access error: {str(e)}")
+        get_logger().error(f"Log API access error: {str(e)}")
 
 
 # Common dependency combinations

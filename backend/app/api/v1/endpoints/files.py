@@ -15,40 +15,42 @@ from app.core import (
     get_db,
     get_current_active_user,
     get_current_superuser,
-    logger,
+    get_logger,
     publish_event,
-    EventType,
-    cache_manager
+    EventType
+    # cache_manager  # TODO: Implement cache manager
 )
-from app.models import User, FileRecord
-from app.schemas import (
-    FileResponse as FileResponseSchema,
-    FileUpload,
-    FileList,
-    FileStats,
-    FileSearch
+from app.models import User, FileUpload
+from app.schemas.file_upload import (
+    FileUploadCreate,
+    FileUploadResponse,
+    FileUploadListResponse,
+    FileStatsResponse,
+    FileSearchRequest,
+    FileSearchResponse
 )
+from app.schemas.file import FileResponse
 from app.services import (
     FileService,
     ConversationService
 )
 from app.core.exceptions import (
-    NotFoundError,
+    FileNotFoundError,
     ValidationError,
-    PermissionError
+    InsufficientPermissionsError
 )
 
 router = APIRouter()
 
 
-@router.post("/upload", response_model=FileResponseSchema, status_code=status.HTTP_201_CREATED)
+@router.post("/upload", response_model=FileResponse, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     file: UploadFile = File(...),
     conversation_id: Optional[UUID] = Form(None),
     description: Optional[str] = Form(None),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> FileRecord:
+) -> FileUpload:
     """
     Upload a file
     """
@@ -74,10 +76,10 @@ async def upload_file(
         if conversation_id:
             conversation = await ConversationService.get_by_id(db, conversation_id)
             if not conversation or conversation.user_id != current_user.id:
-                raise PermissionError("Access denied to conversation")
+                raise InsufficientPermissionsError("Access denied to conversation")
         
         # Upload file
-        file_record = await FileService.upload_file(
+        file_upload = await FileService.upload_file(
             db,
             file,
             user_id=current_user.id,
@@ -90,28 +92,28 @@ async def upload_file(
             EventType.FILE_UPLOADED,
             {
                 "user_id": current_user.id,
-                "file_id": file_record.id,
+                "file_id": file_upload.id,
                 "file_name": file.filename,
-                "file_size": file_record.size,
-                "file_type": file_record.mime_type,
+                "file_size": file_upload.size,
+                "file_type": file_upload.mime_type,
                 "conversation_id": conversation_id
             },
             user_id=current_user.id
         )
         
-        logger.info(f"File uploaded: {current_user.email} - {file.filename}")
+        get_logger().info(f"File uploaded: {current_user.email} - {file.filename}")
         
-        return file_record
+        return file_upload
         
     except Exception as e:
-        logger.error(f"Upload file error: {str(e)}")
+        get_logger().error(f"Upload file error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/", response_model=FileList)
+@router.get("/", response_model=FileUploadListResponse)
 async def get_files(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -145,35 +147,35 @@ async def get_files(
         }
         
     except Exception as e:
-        logger.error(f"Get files error: {str(e)}")
+        get_logger().error(f"Get files error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve files"
         )
 
 
-@router.get("/{file_id}", response_model=FileResponseSchema)
+@router.get("/{file_id}", response_model=FileResponse)
 async def get_file_info(
     file_id: UUID,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> FileRecord:
+) -> FileUpload:
     """
     Get file information by ID
     """
     try:
-        file_record = await FileService.get_by_id(db, file_id)
+        file_upload = await FileService.get_by_id(db, file_id)
         
-        if not file_record:
-            raise NotFoundError("File not found")
+        if not file_upload:
+            raise FileNotFoundError("File not found")
         
-        if file_record.user_id != current_user.id:
-            raise PermissionError("Access denied")
+        if file_upload.user_id != current_user.id:
+            raise InsufficientPermissionsError("Access denied")
         
-        return file_record
+        return file_upload
         
     except Exception as e:
-        logger.error(f"Get file info error: {str(e)}")
+        get_logger().error(f"Get file info error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
@@ -193,16 +195,16 @@ async def download_file(
         file_record = await FileService.get_by_id(db, file_id)
         
         if not file_record:
-            raise NotFoundError("File not found")
+            raise FileNotFoundError("File not found")
         
         if file_record.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise InsufficientPermissionsError("Access denied")
         
         # Get file path
         file_path = await FileService.get_file_path(file_record)
         
         if not file_path.exists():
-            raise NotFoundError("File not found on disk")
+            raise FileNotFoundError("File not found on disk")
         
         # Update download count
         await FileService.increment_download_count(db, file_id)
@@ -218,7 +220,7 @@ async def download_file(
             user_id=current_user.id
         )
         
-        logger.info(f"File downloaded: {current_user.email} - {file_record.original_name}")
+        get_logger().info(f"File downloaded: {current_user.email} - {file_record.original_name}")
         
         return FileResponse(
             path=str(file_path),
@@ -227,7 +229,7 @@ async def download_file(
         )
         
     except Exception as e:
-        logger.error(f"Download file error: {str(e)}")
+        get_logger().error(f"Download file error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
@@ -247,10 +249,10 @@ async def stream_file(
         file_record = await FileService.get_by_id(db, file_id)
         
         if not file_record:
-            raise NotFoundError("File not found")
+            raise FileNotFoundError("File not found")
         
         if file_record.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise InsufficientPermissionsError("Access denied")
         
         # Check if file is streamable
         streamable_types = ["video/", "audio/", "image/"]
@@ -260,7 +262,7 @@ async def stream_file(
         # Get file stream
         file_stream = await FileService.get_file_stream(file_record)
         
-        logger.info(f"File streamed: {current_user.email} - {file_record.original_name}")
+        get_logger().info(f"File streamed: {current_user.email} - {file_record.original_name}")
         
         return StreamingResponse(
             file_stream,
@@ -269,31 +271,31 @@ async def stream_file(
         )
         
     except Exception as e:
-        logger.error(f"Stream file error: {str(e)}")
+        get_logger().error(f"Stream file error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         )
 
 
-@router.put("/{file_id}", response_model=FileResponseSchema)
+@router.put("/{file_id}", response_model=FileResponse)
 async def update_file(
     file_id: UUID,
     description: Optional[str] = Form(None),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
-) -> FileRecord:
+) -> FileUpload:
     """
     Update file metadata
     """
     try:
-        file_record = await FileService.get_by_id(db, file_id)
+        file_upload = await FileService.get_by_id(db, file_id)
         
-        if not file_record:
-            raise NotFoundError("File not found")
+        if not file_upload:
+            raise FileNotFoundError("File not found")
         
-        if file_record.user_id != current_user.id:
-            raise PermissionError("Access denied")
+        if file_upload.user_id != current_user.id:
+            raise InsufficientPermissionsError("Access denied")
         
         # Update file
         update_data = {}
@@ -305,12 +307,12 @@ async def update_file(
         
         updated_file = await FileService.update(db, file_id, update_data)
         
-        logger.info(f"File updated: {current_user.email} - {file_id}")
+        get_logger().info(f"File updated: {current_user.email} - {file_id}")
         
         return updated_file
         
     except Exception as e:
-        logger.error(f"Update file error: {str(e)}")
+        get_logger().error(f"Update file error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -330,10 +332,10 @@ async def delete_file(
         file_record = await FileService.get_by_id(db, file_id)
         
         if not file_record:
-            raise NotFoundError("File not found")
+            raise FileNotFoundError("File not found")
         
         if file_record.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise InsufficientPermissionsError("Access denied")
         
         # Delete file
         await FileService.delete_file(db, file_id)
@@ -349,21 +351,21 @@ async def delete_file(
             user_id=current_user.id
         )
         
-        logger.info(f"File deleted: {current_user.email} - {file_id}")
+        get_logger().info(f"File deleted: {current_user.email} - {file_id}")
         
         return {"message": "File deleted successfully"}
         
     except Exception as e:
-        logger.error(f"Delete file error: {str(e)}")
+        get_logger().error(f"Delete file error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.post("/search", response_model=FileList)
+@router.post("/search", response_model=FileSearchResponse)
 async def search_files(
-    search_data: FileSearch,
+    search_data: FileSearchRequest,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ) -> Dict[str, Any]:
@@ -392,14 +394,14 @@ async def search_files(
         }
         
     except Exception as e:
-        logger.error(f"Search files error: {str(e)}")
+        get_logger().error(f"Search files error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to search files"
         )
 
 
-@router.get("/stats", response_model=FileStats)
+@router.get("/stats", response_model=FileStatsResponse)
 async def get_file_stats(
     conversation_id: Optional[UUID] = Query(None),
     date_from: Optional[datetime] = Query(None),
@@ -422,7 +424,7 @@ async def get_file_stats(
         return stats
         
     except Exception as e:
-        logger.error(f"Get file stats error: {str(e)}")
+        get_logger().error(f"Get file stats error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve file statistics"
@@ -446,17 +448,17 @@ async def bulk_delete_files(
         for file_id in file_ids:
             file_record = await FileService.get_by_id(db, file_id)
             if file_record and file_record.user_id != current_user.id:
-                raise PermissionError(f"Access denied for file {file_id}")
+                raise InsufficientPermissionsError(f"Access denied for file {file_id}")
         
         # Delete files
         deleted_count = await FileService.bulk_delete_files(db, file_ids, current_user.id)
         
-        logger.info(f"Bulk delete files: {current_user.email} - {deleted_count} files")
+        get_logger().info(f"Bulk delete files: {current_user.email} - {deleted_count} files")
         
         return {"message": f"{deleted_count} files deleted successfully"}
         
     except Exception as e:
-        logger.error(f"Bulk delete files error: {str(e)}")
+        get_logger().error(f"Bulk delete files error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -474,12 +476,12 @@ async def cleanup_orphaned_files(
     try:
         cleaned_count = await FileService.cleanup_orphaned_files(db, current_user.id)
         
-        logger.info(f"File cleanup: {current_user.email} - {cleaned_count} files")
+        get_logger().info(f"File cleanup: {current_user.email} - {cleaned_count} files")
         
         return {"message": f"{cleaned_count} orphaned files cleaned up"}
         
     except Exception as e:
-        logger.error(f"Cleanup files error: {str(e)}")
+        get_logger().error(f"Cleanup files error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to cleanup files"
@@ -487,7 +489,7 @@ async def cleanup_orphaned_files(
 
 
 # Admin endpoints
-@router.get("/admin/all", response_model=FileList)
+@router.get("/admin/all", response_model=FileUploadListResponse)
 async def get_all_files(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -514,14 +516,14 @@ async def get_all_files(
         }
         
     except Exception as e:
-        logger.error(f"Get all files error: {str(e)}")
+        get_logger().error(f"Get all files error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve files"
         )
 
 
-@router.get("/admin/stats", response_model=FileStats)
+@router.get("/admin/stats", response_model=FileStatsResponse)
 async def get_admin_file_stats(
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),
@@ -541,7 +543,7 @@ async def get_admin_file_stats(
         return stats
         
     except Exception as e:
-        logger.error(f"Get admin file stats error: {str(e)}")
+        get_logger().error(f"Get admin file stats error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve file statistics"
@@ -560,12 +562,12 @@ async def admin_cleanup_files(
     try:
         cleaned_count = await FileService.cleanup_old_files(db, days_old)
         
-        logger.info(f"Admin file cleanup: {current_user.email} - {cleaned_count} files")
+        get_logger().info(f"Admin file cleanup: {current_user.email} - {cleaned_count} files")
         
         return {"message": f"{cleaned_count} old files cleaned up"}
         
     except Exception as e:
-        logger.error(f"Admin cleanup files error: {str(e)}")
+        get_logger().error(f"Admin cleanup files error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to cleanup files"

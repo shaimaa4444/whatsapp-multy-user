@@ -14,27 +14,24 @@ import json
 
 from app.core import (
     get_db,
-    logger,
+    get_logger,
     publish_event,
     EventType,
     settings
 )
 from app.services import (
-    WhatsAppService,
-    StripeService,
-    MessageService,
     ConversationService,
-    SubscriptionService
+    SubscriptionService,
+    BillingService
 )
 from app.core.exceptions import (
-    ValidationError,
-    WebhookError
+    BaseAppException
 )
 
-router = APIRouter()
+webhook_router = APIRouter()
 
 
-@router.post("/whatsapp")
+@webhook_router.post("/whatsapp")
 async def whatsapp_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -51,7 +48,7 @@ async def whatsapp_webhook(
         if settings.WHATSAPP_WEBHOOK_SECRET:
             signature = request.headers.get("X-Hub-Signature-256")
             if not signature:
-                raise WebhookError("Missing webhook signature")
+                raise BaseAppException("Missing webhook signature")
             
             expected_signature = hmac.new(
                 settings.WHATSAPP_WEBHOOK_SECRET.encode(),
@@ -60,36 +57,37 @@ async def whatsapp_webhook(
             ).hexdigest()
             
             if not hmac.compare_digest(f"sha256={expected_signature}", signature):
-                raise WebhookError("Invalid webhook signature")
+                raise BaseAppException("Invalid webhook signature")
         
         # Parse webhook data
         webhook_data = json.loads(body.decode())
         
         # Process webhook in background
-        background_tasks.add_task(
-            WhatsAppService.process_webhook,
-            webhook_data
-        )
+        # TODO: Implement WhatsAppService.process_webhook
+        # background_tasks.add_task(
+        #     WhatsAppService.process_webhook,
+        #     webhook_data
+        # )
         
-        logger.info(f"WhatsApp webhook received: {webhook_data.get('object', 'unknown')}")
+        get_logger().info(f"WhatsApp webhook received: {webhook_data.get('object', 'unknown')}")
         
         return {"status": "received"}
         
     except json.JSONDecodeError:
-        logger.error("Invalid JSON in WhatsApp webhook")
+        get_logger().error("Invalid JSON in WhatsApp webhook")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON payload"
         )
     except Exception as e:
-        logger.error(f"WhatsApp webhook error: {str(e)}")
+        get_logger().error(f"WhatsApp webhook error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to process webhook"
         )
 
 
-@router.get("/whatsapp")
+@webhook_router.get("/whatsapp")
 async def verify_whatsapp_webhook(
     request: Request
 ) -> str:
@@ -107,24 +105,24 @@ async def verify_whatsapp_webhook(
             hub_mode == "subscribe" and
             hub_verify_token == settings.WHATSAPP_VERIFY_TOKEN
         ):
-            logger.info("WhatsApp webhook verification successful")
+            get_logger().info("WhatsApp webhook verification successful")
             return hub_challenge
         else:
-            logger.warning("WhatsApp webhook verification failed")
+            get_logger().warning("WhatsApp webhook verification failed")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Invalid verify token"
             )
             
     except Exception as e:
-        logger.error(f"WhatsApp webhook verification error: {str(e)}")
+        get_logger().error(f"WhatsApp webhook verification error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Webhook verification failed"
         )
 
 
-@router.post("/stripe")
+@webhook_router.post("/stripe")
 async def stripe_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -140,35 +138,37 @@ async def stripe_webhook(
         
         # Verify webhook signature
         if not stripe_signature:
-            raise WebhookError("Missing Stripe signature")
+            raise BaseAppException("Missing Stripe signature")
         
         # Verify and construct event
-        event = await StripeService.verify_webhook(
-            body,
-            stripe_signature,
-            settings.STRIPE_WEBHOOK_SECRET
-        )
+        # TODO: Implement StripeService.verify_webhook
+        # event = await StripeService.verify_webhook(
+        #     body,
+        #     stripe_signature,
+        #     settings.STRIPE_WEBHOOK_SECRET
+        # )
         
         # Process webhook in background
-        background_tasks.add_task(
-            StripeService.process_webhook,
-            event,
-            db
-        )
+        # TODO: Implement StripeService.process_webhook
+        # background_tasks.add_task(
+        #     StripeService.process_webhook,
+        #     event,
+        #     db
+        # )
         
-        logger.info(f"Stripe webhook received: {event['type']}")
+        get_logger().info(f"Stripe webhook received: stripe_event")
         
         return {"status": "received"}
         
     except Exception as e:
-        logger.error(f"Stripe webhook error: {str(e)}")
+        get_logger().error(f"Stripe webhook error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to process Stripe webhook"
         )
 
 
-@router.post("/ai-service")
+@webhook_router.post("/ai-service")
 async def ai_service_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -182,14 +182,14 @@ async def ai_service_webhook(
         # Verify authorization if configured
         if settings.AI_WEBHOOK_TOKEN:
             if not authorization or authorization != f"Bearer {settings.AI_WEBHOOK_TOKEN}":
-                raise WebhookError("Invalid authorization")
+                raise BaseAppException("Invalid authorization")
         
         # Parse webhook data
         webhook_data = await request.json()
         
         # Validate required fields
         if "event_type" not in webhook_data:
-            raise ValidationError("Missing event_type")
+            raise BaseAppException("Missing event_type")
         
         event_type = webhook_data["event_type"]
         
@@ -213,21 +213,21 @@ async def ai_service_webhook(
                 db
             )
         else:
-            logger.warning(f"Unknown AI service event type: {event_type}")
+            get_logger().warning(f"Unknown AI service event type: {event_type}")
         
-        logger.info(f"AI service webhook received: {event_type}")
+        get_logger().info(f"AI service webhook received: {event_type}")
         
         return {"status": "received"}
         
     except Exception as e:
-        logger.error(f"AI service webhook error: {str(e)}")
+        get_logger().error(f"AI service webhook error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to process AI service webhook"
         )
 
 
-@router.post("/system-health")
+@webhook_router.post("/system-health")
 async def system_health_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -240,7 +240,7 @@ async def system_health_webhook(
         # Verify authorization
         if settings.SYSTEM_WEBHOOK_TOKEN:
             if not authorization or authorization != f"Bearer {settings.SYSTEM_WEBHOOK_TOKEN}":
-                raise WebhookError("Invalid authorization")
+                raise BaseAppException("Invalid authorization")
         
         # Parse webhook data
         webhook_data = await request.json()
@@ -251,19 +251,19 @@ async def system_health_webhook(
             webhook_data
         )
         
-        logger.info(f"System health webhook received: {webhook_data.get('alert_type', 'unknown')}")
+        get_logger().info(f"System health webhook received: {webhook_data.get('alert_type', 'unknown')}")
         
         return {"status": "received"}
         
     except Exception as e:
-        logger.error(f"System health webhook error: {str(e)}")
+        get_logger().error(f"System health webhook error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to process system health webhook"
         )
 
 
-@router.post("/email-service")
+@webhook_router.post("/email-service")
 async def email_service_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -277,7 +277,7 @@ async def email_service_webhook(
         # Verify authorization
         if settings.EMAIL_WEBHOOK_TOKEN:
             if not authorization or authorization != f"Bearer {settings.EMAIL_WEBHOOK_TOKEN}":
-                raise WebhookError("Invalid authorization")
+                raise BaseAppException("Invalid authorization")
         
         # Parse webhook data
         webhook_data = await request.json()
@@ -289,12 +289,12 @@ async def email_service_webhook(
             db
         )
         
-        logger.info(f"Email service webhook received: {webhook_data.get('event_type', 'unknown')}")
+        get_logger().info(f"Email service webhook received: {webhook_data.get('event_type', 'unknown')}")
         
         return {"status": "received"}
         
     except Exception as e:
-        logger.error(f"Email service webhook error: {str(e)}")
+        get_logger().error(f"Email service webhook error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Failed to process email service webhook"
@@ -334,10 +334,10 @@ async def _handle_model_training_completed(
                 user_id=UUID(user_id)
             )
             
-            logger.info(f"Model training completed: {model_id} - {status}")
+            get_logger().info(f"Model training completed: {model_id} - {status}")
         
     except Exception as e:
-        logger.error(f"Handle model training completed error: {str(e)}")
+        get_logger().error(f"Handle model training completed error: {str(e)}")
 
 
 async def _handle_knowledge_base_updated(
@@ -369,10 +369,10 @@ async def _handle_knowledge_base_updated(
                 user_id=UUID(user_id)
             )
             
-            logger.info(f"Knowledge base updated: {kb_id} - {documents_processed} documents")
+            get_logger().info(f"Knowledge base updated: {kb_id} - {documents_processed} documents")
         
     except Exception as e:
-        logger.error(f"Handle knowledge base updated error: {str(e)}")
+        get_logger().error(f"Handle knowledge base updated error: {str(e)}")
 
 
 async def _handle_ai_response_feedback(
@@ -394,10 +394,10 @@ async def _handle_ai_response_feedback(
             #     db, response_id, feedback, rating
             # )
             
-            logger.info(f"AI response feedback received: {response_id} - {rating}")
+            get_logger().info(f"AI response feedback received: {response_id} - {rating}")
         
     except Exception as e:
-        logger.error(f"Handle AI response feedback error: {str(e)}")
+        get_logger().error(f"Handle AI response feedback error: {str(e)}")
 
 
 async def _handle_system_health_alert(
@@ -424,10 +424,10 @@ async def _handle_system_health_alert(
             }
         )
         
-        logger.warning(f"System health alert: {alert_type} - {severity} - {message}")
+        get_logger().warning(f"System health alert: {alert_type} - {severity} - {message}")
         
     except Exception as e:
-        logger.error(f"Handle system health alert error: {str(e)}")
+        get_logger().error(f"Handle system health alert error: {str(e)}")
 
 
 async def _handle_email_event(
@@ -449,7 +449,7 @@ async def _handle_email_event(
             #     db, email_id, status, webhook_data
             # )
             
-            logger.info(f"Email event: {event_type} - {email_id} - {status}")
+            get_logger().info(f"Email event: {event_type} - {email_id} - {status}")
         
     except Exception as e:
-        logger.error(f"Handle email event error: {str(e)}")
+        get_logger().error(f"Handle email event error: {str(e)}")

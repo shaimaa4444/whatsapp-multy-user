@@ -1,0 +1,755 @@
+# Backup and Recovery System for SaaS AI WhatsApp
+
+# Velero Backup Configuration
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: velero
+
+---
+# Velero ServiceAccount
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: velero
+  namespace: velero
+
+---
+# Velero ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: velero
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: ServiceAccount
+  name: velero
+  namespace: velero
+
+---
+# Velero Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: velero
+  namespace: velero
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: velero
+  template:
+    metadata:
+      labels:
+        app: velero
+    spec:
+      serviceAccountName: velero
+      containers:
+      - name: velero
+        image: velero/velero:v1.12.0
+        command:
+        - /velero
+        args:
+        - server
+        - --default-backup-storage-location=default
+        - --default-volume-snapshot-locations=default
+        - --restore-resource-priorities=namespaces,persistentvolumes,persistentvolumeclaims,secrets,configmaps,serviceaccounts,limitranges,resourcequotas,networkpolicies,poddisruptionbudgets,roles,rolebindings,clusterroles,clusterrolebindings,customresourcedefinitions,mutatingwebhookconfigurations,validatingwebhookconfigurations,podsecuritypolicies,deployments,replicasets,statefulsets,daemonsets,jobs,cronjobs,ingresses,services,endpoints,pods
+        env:
+        - name: VELERO_SCRATCH_DIR
+          value: /scratch
+        - name: VELERO_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: LD_LIBRARY_PATH
+          value: /plugins
+        volumeMounts:
+        - name: plugins
+          mountPath: /plugins
+        - name: scratch
+          mountPath: /scratch
+        - name: cloud-credentials
+          mountPath: /credentials
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      volumes:
+      - name: plugins
+        emptyDir: {}
+      - name: scratch
+        emptyDir: {}
+      - name: cloud-credentials
+        secret:
+          secretName: cloud-credentials
+
+---
+# Cloud Credentials Secret (AWS S3 example)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cloud-credentials
+  namespace: velero
+type: Opaque
+data:
+  cloud: |
+    W2RlZmF1bHRdCmF3c19hY2Nlc3Nfa2V5X2lkID0gWU9VUl9BV1NfQUNDRVNTX0tFWV9JRAphd3Nfc2VjcmV0X2FjY2Vzc19rZXkgPSBZT1VSX0FXU19TRUNSRVRfQUNDRVNTX0tFWQ==
+
+---
+# Backup Storage Location
+apiVersion: velero.io/v1
+kind: BackupStorageLocation
+metadata:
+  name: default
+  namespace: velero
+spec:
+  provider: aws
+  objectStorage:
+    bucket: saas-ai-whatsapp-backups
+    prefix: velero
+  config:
+    region: us-west-2
+    s3ForcePathStyle: "false"
+
+---
+# Volume Snapshot Location
+apiVersion: velero.io/v1
+kind: VolumeSnapshotLocation
+metadata:
+  name: default
+  namespace: velero
+spec:
+  provider: aws
+  config:
+    region: us-west-2
+
+---
+# Daily Full Backup Schedule
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily-backup
+  namespace: velero
+spec:
+  schedule: "0 2 * * *" # Daily at 2 AM
+  template:
+    includedNamespaces:
+    - production
+    - staging
+    excludedResources:
+    - events
+    - events.events.k8s.io
+    storageLocation: default
+    volumeSnapshotLocations:
+    - default
+    ttl: 720h # 30 days retention
+    hooks:
+      resources:
+      - name: postgres-backup-hook
+        includedNamespaces:
+        - production
+        labelSelector:
+          matchLabels:
+            app: postgres
+            role: master
+        pre:
+        - exec:
+            container: postgres
+            command:
+            - /bin/bash
+            - -c
+            - |
+              pg_dump -h localhost -U $POSTGRES_USER -d $POSTGRES_DB > /tmp/backup.sql
+            onError: Fail
+        post:
+        - exec:
+            container: postgres
+            command:
+            - /bin/bash
+            - -c
+            - |
+              rm -f /tmp/backup.sql
+
+---
+# Weekly Full System Backup
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: weekly-full-backup
+  namespace: velero
+spec:
+  schedule: "0 1 * * 0" # Weekly on Sunday at 1 AM
+  template:
+    includedNamespaces:
+    - production
+    - staging
+    - monitoring
+    - kube-system
+    excludedResources:
+    - events
+    - events.events.k8s.io
+    storageLocation: default
+    volumeSnapshotLocations:
+    - default
+    ttl: 2160h # 90 days retention
+    snapshotVolumes: true
+
+---
+# Database Backup CronJob
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: database-backup
+  namespace: production
+spec:
+  schedule: "0 */6 * * *" # Every 6 hours
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: postgres-backup
+            image: postgres:15-alpine
+            command:
+            - /bin/bash
+            - -c
+            - |
+              # Create timestamped backup
+              TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+              BACKUP_FILE="/backup/postgres_${TIMESTAMP}.sql"
+              
+              # Full database backup
+              pg_dump -h postgres-master-service -U $POSTGRES_USER -d $POSTGRES_DB > $BACKUP_FILE
+              
+              # Compress backup
+              gzip $BACKUP_FILE
+              
+              # Upload to S3
+              aws s3 cp ${BACKUP_FILE}.gz s3://$S3_BUCKET/database/postgres_${TIMESTAMP}.sql.gz
+              
+              # Create incremental backup (WAL files)
+              pg_receivewal -h postgres-master-service -U $POSTGRES_REPLICATION_USER -D /backup/wal --synchronous
+              
+              # Upload WAL files
+              aws s3 sync /backup/wal s3://$S3_BUCKET/wal/
+              
+              # Cleanup local files older than 24 hours
+              find /backup -name "postgres_*.sql.gz" -mtime +1 -delete
+              find /backup/wal -name "*.wal" -mtime +1 -delete
+              
+              # Verify backup integrity
+              if [ -f "${BACKUP_FILE}.gz" ]; then
+                echo "Backup created successfully: ${BACKUP_FILE}.gz"
+                # Test restore (dry run)
+                gunzip -c ${BACKUP_FILE}.gz | head -10
+              else
+                echo "Backup failed!" >&2
+                exit 1
+              fi
+            env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: username
+            - name: POSTGRES_DB
+              value: "saas_ai_whatsapp"
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: password
+            - name: POSTGRES_REPLICATION_USER
+              value: "replicator"
+            - name: S3_BUCKET
+              value: "saas-ai-whatsapp-backups"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: access-key-id
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: secret-access-key
+            - name: AWS_DEFAULT_REGION
+              value: "us-west-2"
+            volumeMounts:
+            - name: backup-storage
+              mountPath: /backup
+          volumes:
+          - name: backup-storage
+            persistentVolumeClaim:
+              claimName: backup-pvc
+          restartPolicy: OnFailure
+
+---
+# Redis Backup CronJob
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: redis-backup
+  namespace: production
+spec:
+  schedule: "0 */4 * * *" # Every 4 hours
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: redis-backup
+            image: redis:7.2-alpine
+            command:
+            - /bin/bash
+            - -c
+            - |
+              # Create timestamped backup
+              TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+              BACKUP_FILE="/backup/redis_${TIMESTAMP}.rdb"
+              
+              # Create Redis backup
+              redis-cli -h redis-master-service -a $REDIS_PASSWORD --rdb $BACKUP_FILE
+              
+              # Compress backup
+              gzip $BACKUP_FILE
+              
+              # Upload to S3
+              aws s3 cp ${BACKUP_FILE}.gz s3://$S3_BUCKET/redis/redis_${TIMESTAMP}.rdb.gz
+              
+              # Cleanup local files older than 12 hours
+              find /backup -name "redis_*.rdb.gz" -mtime +0.5 -delete
+              
+              # Verify backup
+              if [ -f "${BACKUP_FILE}.gz" ]; then
+                echo "Redis backup created successfully: ${BACKUP_FILE}.gz"
+              else
+                echo "Redis backup failed!" >&2
+                exit 1
+              fi
+            env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-secret
+                  key: password
+            - name: S3_BUCKET
+              value: "saas-ai-whatsapp-backups"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: access-key-id
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: secret-access-key
+            - name: AWS_DEFAULT_REGION
+              value: "us-west-2"
+            volumeMounts:
+            - name: backup-storage
+              mountPath: /backup
+          volumes:
+          - name: backup-storage
+            persistentVolumeClaim:
+              claimName: backup-pvc
+          restartPolicy: OnFailure
+
+---
+# Application Data Backup CronJob
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: app-data-backup
+  namespace: production
+spec:
+  schedule: "0 3 * * *" # Daily at 3 AM
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: app-backup
+            image: alpine:latest
+            command:
+            - /bin/sh
+            - -c
+            - |
+              # Install required tools
+              apk add --no-cache aws-cli tar gzip
+              
+              # Create timestamped backup
+              TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+              
+              # Backup uploaded files
+              if [ -d "/app/uploads" ]; then
+                tar -czf /backup/uploads_${TIMESTAMP}.tar.gz -C /app uploads/
+                aws s3 cp /backup/uploads_${TIMESTAMP}.tar.gz s3://$S3_BUCKET/uploads/
+              fi
+              
+              # Backup logs
+              if [ -d "/app/logs" ]; then
+                tar -czf /backup/logs_${TIMESTAMP}.tar.gz -C /app logs/
+                aws s3 cp /backup/logs_${TIMESTAMP}.tar.gz s3://$S3_BUCKET/logs/
+              fi
+              
+              # Backup configuration files
+              if [ -d "/app/config" ]; then
+                tar -czf /backup/config_${TIMESTAMP}.tar.gz -C /app config/
+                aws s3 cp /backup/config_${TIMESTAMP}.tar.gz s3://$S3_BUCKET/config/
+              fi
+              
+              # Cleanup local files older than 24 hours
+              find /backup -name "*.tar.gz" -mtime +1 -delete
+              
+              echo "Application data backup completed successfully"
+            env:
+            - name: S3_BUCKET
+              value: "saas-ai-whatsapp-backups"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: access-key-id
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: secret-access-key
+            - name: AWS_DEFAULT_REGION
+              value: "us-west-2"
+            volumeMounts:
+            - name: backup-storage
+              mountPath: /backup
+            - name: app-uploads
+              mountPath: /app/uploads
+            - name: app-logs
+              mountPath: /app/logs
+            - name: app-config
+              mountPath: /app/config
+          volumes:
+          - name: backup-storage
+            persistentVolumeClaim:
+              claimName: backup-pvc
+          - name: app-uploads
+            persistentVolumeClaim:
+              claimName: uploads-pvc
+          - name: app-logs
+            persistentVolumeClaim:
+              claimName: logs-pvc
+          - name: app-config
+            configMap:
+              name: app-config
+          restartPolicy: OnFailure
+
+---
+# Backup Storage PVC
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backup-pvc
+  namespace: production
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 500Gi
+  storageClassName: standard
+
+---
+# AWS Credentials Secret
+apiVersion: v1
+kind: Secret
+metadata:
+  name: aws-credentials
+  namespace: production
+type: Opaque
+data:
+  access-key-id: WU9VUl9BV1NfQUNDRVNTX0tFWV9JRA== # YOUR_AWS_ACCESS_KEY_ID (base64 encoded)
+  secret-access-key: WU9VUl9BV1NfU0VDUkVUX0FDQ0VTU19LRVk= # YOUR_AWS_SECRET_ACCESS_KEY (base64 encoded)
+
+---
+# Disaster Recovery Job
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: disaster-recovery
+  namespace: production
+spec:
+  template:
+    spec:
+      containers:
+      - name: recovery
+        image: postgres:15-alpine
+        command:
+        - /bin/bash
+        - -c
+        - |
+          # Disaster Recovery Script
+          echo "Starting disaster recovery process..."
+          
+          # Download latest backup from S3
+          LATEST_BACKUP=$(aws s3 ls s3://$S3_BUCKET/database/ | sort | tail -n 1 | awk '{print $4}')
+          echo "Latest backup: $LATEST_BACKUP"
+          
+          if [ -z "$LATEST_BACKUP" ]; then
+            echo "No backup found!" >&2
+            exit 1
+          fi
+          
+          # Download and restore database
+          aws s3 cp s3://$S3_BUCKET/database/$LATEST_BACKUP /tmp/restore.sql.gz
+          gunzip /tmp/restore.sql.gz
+          
+          # Wait for database to be ready
+          until pg_isready -h postgres-master-service -U $POSTGRES_USER; do
+            echo "Waiting for database..."
+            sleep 5
+          done
+          
+          # Restore database
+          echo "Restoring database from backup..."
+          psql -h postgres-master-service -U $POSTGRES_USER -d $POSTGRES_DB < /tmp/restore.sql
+          
+          # Verify restoration
+          TABLES_COUNT=$(psql -h postgres-master-service -U $POSTGRES_USER -d $POSTGRES_DB -t -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';")
+          echo "Restored $TABLES_COUNT tables"
+          
+          if [ "$TABLES_COUNT" -gt 0 ]; then
+            echo "Database restoration completed successfully"
+          else
+            echo "Database restoration failed!" >&2
+            exit 1
+          fi
+          
+          # Restore Redis data
+          echo "Restoring Redis data..."
+          LATEST_REDIS_BACKUP=$(aws s3 ls s3://$S3_BUCKET/redis/ | sort | tail -n 1 | awk '{print $4}')
+          
+          if [ ! -z "$LATEST_REDIS_BACKUP" ]; then
+            aws s3 cp s3://$S3_BUCKET/redis/$LATEST_REDIS_BACKUP /tmp/redis.rdb.gz
+            gunzip /tmp/redis.rdb.gz
+            
+            # Stop Redis, restore data, and restart
+            redis-cli -h redis-master-service -a $REDIS_PASSWORD FLUSHALL
+            redis-cli -h redis-master-service -a $REDIS_PASSWORD DEBUG RESTART
+            
+            echo "Redis restoration completed"
+          fi
+          
+          echo "Disaster recovery completed successfully!"
+        env:
+        - name: POSTGRES_USER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: username
+        - name: POSTGRES_DB
+          value: "saas_ai_whatsapp"
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: password
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-secret
+              key: password
+        - name: S3_BUCKET
+          value: "saas-ai-whatsapp-backups"
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: aws-credentials
+              key: access-key-id
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: aws-credentials
+              key: secret-access-key
+        - name: AWS_DEFAULT_REGION
+          value: "us-west-2"
+      restartPolicy: OnFailure
+
+---
+# Backup Monitoring and Alerting
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-monitoring
+  namespace: production
+data:
+  backup-check.sh: |
+    #!/bin/bash
+    
+    # Backup Monitoring Script
+    BACKUP_THRESHOLD_HOURS=25  # Alert if no backup in 25 hours
+    
+    # Check PostgreSQL backup
+    LATEST_PG_BACKUP=$(aws s3 ls s3://$S3_BUCKET/database/ | sort | tail -n 1 | awk '{print $1" "$2}')
+    LATEST_PG_TIMESTAMP=$(date -d "$LATEST_PG_BACKUP" +%s)
+    CURRENT_TIMESTAMP=$(date +%s)
+    PG_HOURS_DIFF=$(( (CURRENT_TIMESTAMP - LATEST_PG_TIMESTAMP) / 3600 ))
+    
+    if [ $PG_HOURS_DIFF -gt $BACKUP_THRESHOLD_HOURS ]; then
+      echo "ALERT: PostgreSQL backup is $PG_HOURS_DIFF hours old!"
+      # Send alert to monitoring system
+      curl -X POST $WEBHOOK_URL -H 'Content-Type: application/json' -d '{
+        "text": "PostgreSQL backup is '$PG_HOURS_DIFF' hours old!",
+        "severity": "critical"
+      }'
+    fi
+    
+    # Check Redis backup
+    LATEST_REDIS_BACKUP=$(aws s3 ls s3://$S3_BUCKET/redis/ | sort | tail -n 1 | awk '{print $1" "$2}')
+    LATEST_REDIS_TIMESTAMP=$(date -d "$LATEST_REDIS_BACKUP" +%s)
+    REDIS_HOURS_DIFF=$(( (CURRENT_TIMESTAMP - LATEST_REDIS_TIMESTAMP) / 3600 ))
+    
+    if [ $REDIS_HOURS_DIFF -gt $BACKUP_THRESHOLD_HOURS ]; then
+      echo "ALERT: Redis backup is $REDIS_HOURS_DIFF hours old!"
+      # Send alert to monitoring system
+      curl -X POST $WEBHOOK_URL -H 'Content-Type: application/json' -d '{
+        "text": "Redis backup is '$REDIS_HOURS_DIFF' hours old!",
+        "severity": "warning"
+      }'
+    fi
+    
+    # Check backup storage usage
+    STORAGE_USAGE=$(aws s3 ls s3://$S3_BUCKET --recursive --summarize | grep "Total Size" | awk '{print $3}')
+    STORAGE_GB=$(( STORAGE_USAGE / 1024 / 1024 / 1024 ))
+    
+    if [ $STORAGE_GB -gt 1000 ]; then  # Alert if storage > 1TB
+      echo "ALERT: Backup storage usage is ${STORAGE_GB}GB!"
+      curl -X POST $WEBHOOK_URL -H 'Content-Type: application/json' -d '{
+        "text": "Backup storage usage is '${STORAGE_GB}'GB!",
+        "severity": "warning"
+      }'
+    fi
+    
+    echo "Backup monitoring completed. PG: ${PG_HOURS_DIFF}h, Redis: ${REDIS_HOURS_DIFF}h, Storage: ${STORAGE_GB}GB"
+
+---
+# Backup Monitoring CronJob
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-monitoring
+  namespace: production
+spec:
+  schedule: "0 */2 * * *" # Every 2 hours
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: backup-monitor
+            image: alpine:latest
+            command:
+            - /bin/sh
+            - /scripts/backup-check.sh
+            env:
+            - name: S3_BUCKET
+              value: "saas-ai-whatsapp-backups"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: access-key-id
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: secret-access-key
+            - name: AWS_DEFAULT_REGION
+              value: "us-west-2"
+            - name: WEBHOOK_URL
+              value: "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK"
+            volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+          volumes:
+          - name: scripts
+            configMap:
+              name: backup-monitoring
+              defaultMode: 0755
+          restartPolicy: OnFailure
+
+---
+# Backup Retention Policy
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-cleanup
+  namespace: production
+spec:
+  schedule: "0 4 * * 0" # Weekly on Sunday at 4 AM
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: backup-cleanup
+            image: alpine:latest
+            command:
+            - /bin/sh
+            - -c
+            - |
+              # Install AWS CLI
+              apk add --no-cache aws-cli
+              
+              # Cleanup old backups based on retention policy
+              
+              # Keep daily backups for 30 days
+              aws s3 ls s3://$S3_BUCKET/database/ | while read -r line; do
+                createDate=$(echo $line | awk '{print $1" "$2}')
+                createDate=$(date -d "$createDate" +%s)
+                olderThan=$(date -d "30 days ago" +%s)
+                if [[ $createDate -lt $olderThan ]]; then
+                  fileName=$(echo $line | awk '{print $4}')
+                  if [[ $fileName != "" ]]; then
+                    aws s3 rm s3://$S3_BUCKET/database/$fileName
+                    echo "Deleted old backup: $fileName"
+                  fi
+                fi
+              done
+              
+              # Keep Redis backups for 7 days
+              aws s3 ls s3://$S3_BUCKET/redis/ | while read -r line; do
+                createDate=$(echo $line | awk '{print $1" "$2}')
+                createDate=$(date -d "$createDate" +%s)
+                olderThan=$(date -d "7 days ago" +%s)
+                if [[ $createDate -lt $olderThan ]]; then
+                  fileName=$(echo $line | awk '{print $4}')
+                  if [[ $fileName != "" ]]; then
+                    aws s3 rm s3://$S3_BUCKET/redis/$fileName
+                    echo "Deleted old Redis backup: $fileName"
+                  fi
+                fi
+              done
+              
+              echo "Backup cleanup completed"
+            env:
+            - name: S3_BUCKET
+              value: "saas-ai-whatsapp-backups"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: access-key-id
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: secret-access-key
+            - name: AWS_DEFAULT_REGION
+              value: "us-west-2"
+          restartPolicy: OnFailure

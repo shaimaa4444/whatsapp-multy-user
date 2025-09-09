@@ -13,31 +13,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import (
     get_db,
     get_current_superuser,
-    logger,
+    get_logger,
     publish_event,
     EventType,
-    cache_manager
+    get_cache_manager
 )
 from app.models import User
-from app.schemas import (
-    AdminDashboardStats,
-    AdminUserList,
-    AdminUserUpdate,
-    AdminSystemSettings,
-    AdminSystemSettingsUpdate,
-    AdminAuditLog,
-    AdminAuditLogList,
-    AdminBackupResponse,
-    AdminMaintenanceMode,
-    AdminAnalytics,
-    AdminRevenueStats,
-    AdminUsageStats,
-    AdminSystemHealth
-)
+# Admin schemas not available, using dict responses
+# from app.schemas import (
+#     AdminDashboardStats,
+#     AdminUserList,
+#     AdminUserUpdate,
+#     AdminSystemSettings,
+#     AdminSystemSettingsUpdate,
+#     AdminAuditLog,
+#     AdminAuditLogList,
+#     AdminBackupResponse,
+#     AdminMaintenanceMode,
+#     AdminAnalytics,
+#     AdminRevenueStats,
+#     AdminUsageStats,
+#     AdminSystemHealth
+# )
 from app.services import (
     UserService,
     SubscriptionService,
     ConversationService,
+    BillingService,
     MessageService,
     WhatsAppService,
     AIService,
@@ -45,15 +47,15 @@ from app.services import (
     SystemService
 )
 from app.core.exceptions import (
-    NotFoundError,
+    UserNotFoundError,
     ValidationError,
-    PermissionError
+    InsufficientPermissionsError
 )
 
 router = APIRouter()
 
 
-@router.get("/dashboard", response_model=AdminDashboardStats)
+@router.get("/dashboard")
 async def get_admin_dashboard(
     current_user: User = Depends(get_current_superuser),
     db: AsyncSession = Depends(get_db)
@@ -85,14 +87,14 @@ async def get_admin_dashboard(
         return dashboard_stats
         
     except Exception as e:
-        logger.error(f"Get admin dashboard error: {str(e)}")
+        get_logger().error(f"Get admin dashboard error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve dashboard statistics"
         )
 
 
-@router.get("/users", response_model=AdminUserList)
+@router.get("/users")
 async def get_admin_users(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -127,20 +129,20 @@ async def get_admin_users(
         }
         
     except Exception as e:
-        logger.error(f"Get admin users error: {str(e)}")
+        get_logger().error(f"Get admin users error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve users"
         )
 
 
-@router.put("/users/{user_id}", response_model=AdminUserUpdate)
+@router.put("/users/{user_id}")
 async def update_admin_user(
     user_id: UUID,
-    user_data: AdminUserUpdate,
+    user_data: dict,
     current_user: User = Depends(get_current_superuser),
     db: AsyncSession = Depends(get_db)
-) -> User:
+) -> dict:
     """
     Update user (Admin only)
     """
@@ -170,12 +172,12 @@ async def update_admin_user(
             details=user_data.dict(exclude_unset=True)
         )
         
-        logger.info(f"User updated by admin: {current_user.email} - {user_id}")
+        get_logger().info(f"User updated by admin: {current_user.email} - {user_id}")
         
         return updated_user
         
     except Exception as e:
-        logger.error(f"Update admin user error: {str(e)}")
+        get_logger().error(f"Update admin user error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -218,12 +220,12 @@ async def delete_admin_user(
             details={"force": force, "email": user.email}
         )
         
-        logger.info(f"User deleted by admin: {current_user.email} - {user_id}")
+        get_logger().info(f"User deleted by admin: {current_user.email} - {user_id}")
         
         return {"message": "User deleted successfully"}
         
     except Exception as e:
-        logger.error(f"Delete admin user error: {str(e)}")
+        get_logger().error(f"Delete admin user error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -266,7 +268,7 @@ async def impersonate_user(
             details={"email": user.email}
         )
         
-        logger.info(f"User impersonated by admin: {current_user.email} - {user_id}")
+        get_logger().info(f"User impersonated by admin: {current_user.email} - {user_id}")
         
         return {
             "impersonation_token": impersonation_token,
@@ -275,14 +277,14 @@ async def impersonate_user(
         }
         
     except Exception as e:
-        logger.error(f"Impersonate user error: {str(e)}")
+        get_logger().error(f"Impersonate user error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/analytics", response_model=AdminAnalytics)
+@router.get("/analytics")
 async def get_admin_analytics(
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),
@@ -310,14 +312,14 @@ async def get_admin_analytics(
         return analytics
         
     except Exception as e:
-        logger.error(f"Get admin analytics error: {str(e)}")
+        get_logger().error(f"Get admin analytics error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve analytics"
         )
 
 
-@router.get("/revenue", response_model=AdminRevenueStats)
+@router.get("/revenue")
 async def get_admin_revenue(
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),
@@ -337,14 +339,14 @@ async def get_admin_revenue(
         return revenue_stats
         
     except Exception as e:
-        logger.error(f"Get admin revenue error: {str(e)}")
+        get_logger().error(f"Get admin revenue error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve revenue statistics"
         )
 
 
-@router.get("/usage", response_model=AdminUsageStats)
+@router.get("/usage")
 async def get_admin_usage(
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),
@@ -364,14 +366,14 @@ async def get_admin_usage(
         return usage_stats
         
     except Exception as e:
-        logger.error(f"Get admin usage error: {str(e)}")
+        get_logger().error(f"Get admin usage error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve usage statistics"
         )
 
 
-@router.get("/audit-logs", response_model=AdminAuditLogList)
+@router.get("/audit-logs")
 async def get_audit_logs(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -406,14 +408,14 @@ async def get_audit_logs(
         }
         
     except Exception as e:
-        logger.error(f"Get audit logs error: {str(e)}")
+        get_logger().error(f"Get audit logs error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve audit logs"
         )
 
 
-@router.get("/system/settings", response_model=AdminSystemSettings)
+@router.get("/system/settings")
 async def get_system_settings(
     current_user: User = Depends(get_current_superuser),
     db: AsyncSession = Depends(get_db)
@@ -427,16 +429,16 @@ async def get_system_settings(
         return settings
         
     except Exception as e:
-        logger.error(f"Get system settings error: {str(e)}")
+        get_logger().error(f"Get system settings error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve system settings"
         )
 
 
-@router.put("/system/settings", response_model=AdminSystemSettings)
+@router.put("/system/settings")
 async def update_system_settings(
-    settings_data: AdminSystemSettingsUpdate,
+    settings_data: dict,
     current_user: User = Depends(get_current_superuser),
     db: AsyncSession = Depends(get_db)
 ) -> Dict[str, Any]:
@@ -459,19 +461,19 @@ async def update_system_settings(
             details=settings_data.dict(exclude_unset=True)
         )
         
-        logger.info(f"System settings updated by admin: {current_user.email}")
+        get_logger().info(f"System settings updated by admin: {current_user.email}")
         
         return updated_settings
         
     except Exception as e:
-        logger.error(f"Update system settings error: {str(e)}")
+        get_logger().error(f"Update system settings error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/system/health", response_model=AdminSystemHealth)
+@router.get("/system/health")
 async def get_system_health(
     current_user: User = Depends(get_current_superuser)
 ) -> Dict[str, Any]:
@@ -484,7 +486,7 @@ async def get_system_health(
         return health_status
         
     except Exception as e:
-        logger.error(f"Get system health error: {str(e)}")
+        get_logger().error(f"Get system health error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve system health"
@@ -493,7 +495,7 @@ async def get_system_health(
 
 @router.post("/system/maintenance")
 async def toggle_maintenance_mode(
-    maintenance_data: AdminMaintenanceMode,
+    maintenance_data: dict,
     current_user: User = Depends(get_current_superuser),
     db: AsyncSession = Depends(get_db)
 ) -> Dict[str, Any]:
@@ -520,12 +522,12 @@ async def toggle_maintenance_mode(
             }
         )
         
-        logger.info(f"Maintenance mode toggled by admin: {current_user.email} - {maintenance_data.enabled}")
+        get_logger().info(f"Maintenance mode toggled by admin: {current_user.email} - {maintenance_data.enabled}")
         
         return result
         
     except Exception as e:
-        logger.error(f"Toggle maintenance mode error: {str(e)}")
+        get_logger().error(f"Toggle maintenance mode error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -560,19 +562,19 @@ async def create_system_backup(
             details={"include_files": include_files}
         )
         
-        logger.info(f"System backup initiated by admin: {current_user.email}")
+        get_logger().info(f"System backup initiated by admin: {current_user.email}")
         
         return {"message": "Backup creation started"}
         
     except Exception as e:
-        logger.error(f"Create system backup error: {str(e)}")
+        get_logger().error(f"Create system backup error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/system/backups", response_model=List[AdminBackupResponse])
+@router.get("/system/backups")
 async def get_system_backups(
     current_user: User = Depends(get_current_superuser)
 ) -> List[Dict[str, Any]]:
@@ -585,7 +587,7 @@ async def get_system_backups(
         return backups
         
     except Exception as e:
-        logger.error(f"Get system backups error: {str(e)}")
+        get_logger().error(f"Get system backups error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve backups"
@@ -603,9 +605,9 @@ async def clear_system_cache(
     """
     try:
         if cache_type:
-            await cache_manager.clear_pattern(f"{cache_type}:*")
+            await get_cache_manager().clear_pattern(f"{cache_type}:*")
         else:
-            await cache_manager.clear_all()
+            await get_cache_manager().clear_all()
         
         # Log admin action
         await AdminService.log_action(
@@ -617,12 +619,12 @@ async def clear_system_cache(
             details={"cache_type": cache_type or "all"}
         )
         
-        logger.info(f"Cache cleared by admin: {current_user.email} - {cache_type or 'all'}")
+        get_logger().info(f"Cache cleared by admin: {current_user.email} - {cache_type or 'all'}")
         
         return {"message": "Cache cleared successfully"}
         
     except Exception as e:
-        logger.error(f"Clear system cache error: {str(e)}")
+        get_logger().error(f"Clear system cache error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -659,12 +661,12 @@ async def cleanup_system(
             details={"cleanup_type": cleanup_type, "days_old": days_old}
         )
         
-        logger.info(f"System cleanup initiated by admin: {current_user.email} - {cleanup_type}")
+        get_logger().info(f"System cleanup initiated by admin: {current_user.email} - {cleanup_type}")
         
         return {"message": "System cleanup started"}
         
     except Exception as e:
-        logger.error(f"Cleanup system error: {str(e)}")
+        get_logger().error(f"Cleanup system error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)

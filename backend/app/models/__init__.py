@@ -1,5 +1,7 @@
 # Models package
+from app.database import Base
 from .user import User, UserProfile
+from .whatsapp import WhatsAppConnection, ConnectionStatus
 from .subscription import Subscription, SubscriptionPlan
 from .conversation import Conversation
 from .message import Message, MessageType, MessageDirection, MessageStatus, MessageSender
@@ -9,8 +11,11 @@ from .billing import PaymentMethod, Invoice, InvoiceItem, Payment, UsageRecord
 from .settings import SystemSetting, UserSetting, WhatsAppConfig, AIConfig
 
 __all__ = [
+    "Base",
     "User",
-    "UserProfile", 
+    "UserProfile",
+    "WhatsAppConnection",
+    "ConnectionStatus",
     "Subscription",
     "SubscriptionPlan",
     "Conversation",

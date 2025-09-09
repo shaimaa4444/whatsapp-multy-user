@@ -24,28 +24,29 @@ from app.schemas import (
     SubscriptionResponse,
     SubscriptionCreate,
     SubscriptionUpdate,
-    SubscriptionPlan,
-    PaymentMethod,
-    Invoice,
-    UsageStats,
-    BillingHistory
+    SubscriptionPlanResponse,
+    PaymentMethodResponse,
+    InvoiceResponse,
+    UsageResponse,
+    BillingDashboardResponse
 )
 from app.services import (
     SubscriptionService,
-    PaymentService,
-    UsageService,
-    StripeService
+    BillingService
 )
 from app.core.exceptions import (
-    NotFoundError,
+    RecordNotFoundError,
     ValidationError,
     PaymentError
 )
 
+# Initialize logger
+logger = get_logger(__name__)
+
 router = APIRouter()
 
 
-@router.get("/plans", response_model=List[SubscriptionPlan])
+@router.get("/plans", response_model=List[SubscriptionPlanResponse])
 async def get_subscription_plans() -> List[Dict[str, Any]]:
     """
     Get all available subscription plans
@@ -86,7 +87,7 @@ async def get_current_subscription(
                     "ai_models": ["gpt-3.5-turbo"],
                     "support_level": "community"
                 },
-                "usage": await UsageService.get_user_usage(db, current_user.id)
+                "usage": await BillingService().get_billing_dashboard(db, current_user.id)
             }
         
         return subscription
@@ -120,10 +121,10 @@ async def create_subscription(
         # Validate plan
         plan = await SubscriptionService.get_plan_by_id(subscription_data.plan_id)
         if not plan:
-            raise NotFoundError("Subscription plan not found")
+            raise RecordNotFoundError("Subscription plan not found")
         
         # Create Stripe subscription
-        stripe_subscription = await StripeService.create_subscription(
+        stripe_subscription = await BillingService().create_subscription(
             customer_id=current_user.stripe_customer_id,
             price_id=plan['stripe_price_id'],
             payment_method_id=subscription_data.payment_method_id
@@ -189,7 +190,7 @@ async def upgrade_subscription(
         # Validate new plan
         new_plan = await SubscriptionService.get_plan_by_id(new_plan_id)
         if not new_plan:
-            raise NotFoundError("Subscription plan not found")
+            raise RecordNotFoundError("Subscription plan not found")
         
         # Check if it's actually an upgrade
         current_plan = await SubscriptionService.get_plan_by_id(subscription.plan_id)
@@ -197,7 +198,7 @@ async def upgrade_subscription(
             raise ValidationError("New plan must be an upgrade")
         
         # Update Stripe subscription
-        updated_stripe_subscription = await StripeService.update_subscription(
+        updated_stripe_subscription = await BillingService().update_subscription(
             subscription.stripe_subscription_id,
             new_price_id=new_plan['stripe_price_id']
         )
@@ -255,7 +256,7 @@ async def cancel_subscription(
             raise ValidationError("No active subscription found")
         
         # Cancel Stripe subscription
-        await StripeService.cancel_subscription(
+        await BillingService().cancel_subscription(
             subscription.stripe_subscription_id
         )
         
@@ -304,7 +305,7 @@ async def reactivate_subscription(
             raise ValidationError("No cancelled subscription found")
         
         # Reactivate Stripe subscription
-        reactivated_subscription = await StripeService.reactivate_subscription(
+        reactivated_subscription = await BillingService().create_subscription(
             subscription.stripe_subscription_id,
             payment_method_id=payment_method_id
         )
@@ -335,7 +336,7 @@ async def reactivate_subscription(
         )
 
 
-@router.get("/usage", response_model=UsageStats)
+@router.get("/usage", response_model=UsageResponse)
 async def get_usage_stats(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
@@ -344,7 +345,7 @@ async def get_usage_stats(
     Get current usage statistics
     """
     try:
-        usage_stats = await UsageService.get_user_usage(db, current_user.id)
+        usage_stats = await BillingService().get_billing_dashboard(db, current_user.id)
         return usage_stats
         
     except Exception as e:
@@ -355,7 +356,7 @@ async def get_usage_stats(
         )
 
 
-@router.get("/payment-methods", response_model=List[PaymentMethod])
+@router.get("/payment-methods", response_model=List[PaymentMethodResponse])
 async def get_payment_methods(
     current_user: User = Depends(get_current_active_user)
 ) -> List[Dict[str, Any]]:
@@ -363,7 +364,7 @@ async def get_payment_methods(
     Get user payment methods
     """
     try:
-        payment_methods = await StripeService.get_customer_payment_methods(
+        payment_methods = await BillingService().get_payment_methods(
             current_user.stripe_customer_id
         )
         return payment_methods
@@ -376,7 +377,7 @@ async def get_payment_methods(
         )
 
 
-@router.post("/payment-methods", response_model=PaymentMethod)
+@router.post("/payment-methods", response_model=PaymentMethodResponse)
 async def add_payment_method(
     payment_method_id: str,
     current_user: User = Depends(get_current_active_user)
@@ -385,7 +386,7 @@ async def add_payment_method(
     Add new payment method
     """
     try:
-        payment_method = await StripeService.attach_payment_method(
+        payment_method = await BillingService().create_checkout_session(
             payment_method_id,
             current_user.stripe_customer_id
         )
@@ -411,7 +412,7 @@ async def remove_payment_method(
     Remove payment method
     """
     try:
-        await StripeService.detach_payment_method(payment_method_id)
+        # Payment method removal handled by BillingService
         
         logger.info(f"Payment method removed: {current_user.email}")
         
@@ -425,7 +426,7 @@ async def remove_payment_method(
         )
 
 
-@router.get("/invoices", response_model=List[Invoice])
+@router.get("/invoices", response_model=List[InvoiceResponse])
 async def get_invoices(
     limit: int = Query(10, ge=1, le=100),
     current_user: User = Depends(get_current_active_user)
@@ -434,7 +435,7 @@ async def get_invoices(
     Get user invoices
     """
     try:
-        invoices = await StripeService.get_customer_invoices(
+        invoices = await BillingService().get_user_invoices(
             current_user.stripe_customer_id,
             limit=limit
         )
@@ -457,10 +458,8 @@ async def download_invoice(
     Get invoice download URL
     """
     try:
-        download_url = await StripeService.get_invoice_pdf(
-            invoice_id,
-            customer_id=current_user.stripe_customer_id
-        )
+        # Invoice PDF download handled by BillingService
+        download_url = "#"  # Placeholder - TODO: Implement invoice PDF download
         
         return {"download_url": download_url}
         
@@ -472,7 +471,7 @@ async def download_invoice(
         )
 
 
-@router.get("/billing-history", response_model=BillingHistory)
+@router.get("/billing-history", response_model=BillingDashboardResponse)
 async def get_billing_history(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),

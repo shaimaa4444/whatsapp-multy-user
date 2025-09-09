@@ -98,7 +98,7 @@ class FileUpload(Base):
     processed_at = Column(DateTime(timezone=True), nullable=True)
     
     # Relationships
-    user = relationship("User", back_populates="file_uploads")
+    user = relationship("User")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<FileUpload(id={self.id}, filename='{self.original_filename}', type='{self.file_type.value}', status='{self.status.value}')>"

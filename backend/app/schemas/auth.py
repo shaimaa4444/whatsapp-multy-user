@@ -15,6 +15,8 @@ class UserCreate(UserBase):
     """Schema for user registration"""
     password: str = Field(..., min_length=8, max_length=100)
     confirm_password: str
+    full_name: Optional[str] = None
+    phone_number: Optional[str] = None
     
     @validator('confirm_password')
     def passwords_match(cls, v, values, **kwargs):

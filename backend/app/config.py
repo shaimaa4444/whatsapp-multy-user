@@ -5,8 +5,12 @@ import os
 class Settings(BaseSettings):
     # Application Settings
     app_name: str = "SaaS AI WhatsApp Backend"
+    PROJECT_NAME: str = "SaaS AI WhatsApp Backend"  # Alias for app_name
     app_version: str = "1.0.0"
+    VERSION: str = "1.0.0"  # Alias for app_version
     debug: bool = False
+    ENVIRONMENT: str = "development"
+    API_V1_STR: str = "/api/v1"
     
     # Server Settings
     host: str = "0.0.0.0"
@@ -77,7 +81,7 @@ class Settings(BaseSettings):
     }
 
 # Create settings instance
-settings = Settings()
+settings = None  # Will be initialized by get_settings()
 
 # Validate required settings
 def validate_settings():
@@ -103,15 +107,18 @@ class DevelopmentSettings(Settings):
     debug: bool = True
     database_echo: bool = True
     log_level: str = "DEBUG"
+    ENVIRONMENT: str = "development"
 
 class ProductionSettings(Settings):
     debug: bool = False
     database_echo: bool = False
     log_level: str = "WARNING"
+    ENVIRONMENT: str = "production"
 
 class TestingSettings(Settings):
     debug: bool = True
     database_url: str = "sqlite:///./test.db"
+    ENVIRONMENT: str = "testing"
     
 def get_settings() -> Settings:
     """Get settings based on environment"""
@@ -123,3 +130,6 @@ def get_settings() -> Settings:
         return TestingSettings()
     else:
         return DevelopmentSettings()
+
+# Initialize settings
+settings = get_settings()

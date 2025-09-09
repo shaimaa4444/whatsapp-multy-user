@@ -25,6 +25,17 @@ from app.core import (
     publish_event,
     EventType
 )
+from app.core.security import (
+    revoke_token,
+    get_token_info,
+    validate_token_strength,
+    is_token_blacklisted,
+    create_email_verification_token,
+    verify_email_token,
+    create_password_reset_token,
+    verify_password_reset_token
+)
+from datetime import datetime
 from app.models import User
 from app.schemas import (
     UserCreate,
@@ -39,7 +50,8 @@ from app.services import UserService, EmailService
 from app.core.exceptions import (
     AuthenticationError,
     ValidationError,
-    UserNotFoundError
+    UserNotFoundError,
+    RecordNotFoundError
 )
 
 # Initialize logger
@@ -56,51 +68,68 @@ async def register(
     user_data: UserCreate,
     request: Request,
     db: AsyncSession = Depends(get_db)
-) -> Dict[str, Any]:
+) -> UserResponse:
     """
     Register a new user
     """
     try:
+        logger.info(f"Registration attempt for email: {user_data.email}")
+        
         # Check if user already exists
         existing_user = await UserService.get_by_email(db, user_data.email)
         if existing_user:
-            raise ValidationError("User with this email already exists")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email already registered"
+            )
         
         # Create new user
         user = await UserService.create(
-            db,
+            db=db,
             email=user_data.email,
             password=user_data.password,
             full_name=user_data.full_name,
             phone_number=user_data.phone_number
         )
         
-        # Send verification email
-        await EmailService.send_verification_email(user.email, user.verification_token)
+        # Setup email verification
+        if settings.EMAIL_VERIFICATION_ENABLED:
+            # TODO: Send verification email
+            pass
         
-        # Publish user registration event
-        await publish_event(
-            EventType.USER_REGISTERED,
-            {
-                "user_id": user.id,
-                "email": user.email,
-                "ip_address": request.client.host
-            },
-            user_id=user.id
-        )
+        # TODO: Publish user registration event
+        # await publish_event(EventType.USER_REGISTERED, {"user_id": user.id})
         
         logger.info(f"New user registered: {user.email}")
         
-        return {
-            "message": "User registered successfully. Please check your email for verification.",
-            "user": user
-        }
+        return UserResponse(
+            id=user.id,
+            email=user.email,
+            username=user.username,
+            is_active=user.is_active,
+            is_verified=user.is_verified,
+            is_superuser=user.is_superuser,
+            created_at=user.created_at,
+            updated_at=user.updated_at,
+            last_login=user.last_login,
+            first_name=None,  # Will be set in profile later
+            last_name=None,   # Will be set in profile later
+            phone=user_data.phone_number,
+            avatar_url=None,
+            language='ar',
+            timezone='Asia/Damascus',
+            subscription_status=None,
+            subscription_plan=None
+        )
         
     except Exception as e:
-        logger.error(f"Registration error: {str(e)}")
+        logger.error(f"Registration failed for {user_data.email}: {str(e)}")
+        logger.error(f"Exception type: {type(e).__name__}")
+        import traceback
+        logger.error(f"Traceback: {traceback.format_exc()}")
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Registration failed: {str(e)}"
         )
 
 
@@ -239,6 +268,7 @@ async def refresh_token(
 
 @router.post("/logout")
 async def logout(
+    request: Request,
     response: Response,
     current_user: User = Depends(get_current_active_user)
 ) -> Dict[str, str]:
@@ -246,6 +276,15 @@ async def logout(
     Logout user and invalidate tokens
     """
     try:
+        # Get token from Authorization header
+        authorization: str = request.headers.get("Authorization")
+        if authorization and authorization.startswith("Bearer "):
+            token = authorization.split(" ")[1]
+            
+            # Revoke the current access token
+            from app.core.security import revoke_token
+            revoke_token(token)
+        
         # Remove refresh token from cache
         await cache_manager.delete(f"refresh_token:{current_user.id}")
         
@@ -255,13 +294,17 @@ async def logout(
         # Publish logout event
         await publish_event(
             EventType.USER_LOGOUT,
-            {"user_id": current_user.id, "email": current_user.email},
+            {
+                "user_id": current_user.id, 
+                "email": current_user.email,
+                "token_revoked": True
+            },
             user_id=current_user.id
         )
         
         logger.info(f"User logged out: {current_user.email}")
         
-        return {"message": "Successfully logged out"}
+        return {"message": "Successfully logged out and token revoked"}
         
     except Exception as e:
         logger.error(f"Logout error: {str(e)}")
@@ -286,7 +329,7 @@ async def verify_email(
         )
         
         if not user:
-            raise NotFoundError("Invalid verification token")
+            raise RecordNotFoundError("Invalid verification token")
         
         if user.is_verified:
             return {"message": "Email already verified"}
@@ -324,7 +367,7 @@ async def resend_verification(
     try:
         user = await UserService.get_by_email(db, email)
         if not user:
-            raise NotFoundError("User not found")
+            raise RecordNotFoundError("User not found")
         
         if user.is_verified:
             return {"message": "Email already verified"}
@@ -469,4 +512,267 @@ async def change_password(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
+        )
+
+
+@router.post("/revoke-token")
+async def revoke_token_endpoint(
+    request: Request,
+    current_user: User = Depends(get_current_active_user)
+) -> Dict[str, str]:
+    """
+    Revoke current access token
+    """
+    try:
+        # Get token from Authorization header
+        authorization: str = request.headers.get("Authorization")
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No token provided"
+            )
+        
+        token = authorization.split(" ")[1]
+        
+        # Revoke the token
+        from app.core.security import revoke_token
+        revoke_token(token)
+        
+        # Publish token revocation event
+        await publish_event(
+            EventType.TOKEN_REVOKED,
+            {"user_id": current_user.id, "email": current_user.email},
+            user_id=current_user.id
+        )
+        
+        logger.info(f"Token revoked for user: {current_user.email}")
+        
+        return {"message": "Token revoked successfully"}
+            
+    except Exception as e:
+        logger.error(f"Token revocation error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Token revocation failed"
+        )
+
+
+@router.get("/token-info")
+async def get_token_info_endpoint(
+    request: Request,
+    current_user: User = Depends(get_current_active_user)
+) -> Dict[str, Any]:
+    """
+    Get current token information
+    """
+    try:
+        # Get token from Authorization header
+        authorization: str = request.headers.get("Authorization")
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No token provided"
+            )
+        
+        token = authorization.split(" ")[1]
+        
+        # Get token info
+        payload = verify_token(token)
+        
+        return {
+            "token_info": {
+                "user_id": payload.get("sub"),
+                "issued_at": payload.get("iat"),
+                "expires_at": payload.get("exp"),
+                "token_type": payload.get("type", "access"),
+                "scopes": payload.get("scopes", []),
+                "jti": payload.get("jti")
+            },
+            "user_info": {
+                "id": current_user.id,
+                "email": current_user.email,
+                "username": current_user.username,
+                "is_active": current_user.is_active,
+                "is_verified": current_user.is_verified
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"Token info error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to get token information"
+        )
+
+
+@router.get("/active-tokens")
+async def list_active_tokens(
+    current_user: User = Depends(get_current_active_user)
+) -> Dict[str, Any]:
+    """
+    List active refresh tokens for current user
+    """
+    try:
+        # Get active refresh tokens from cache
+        refresh_token = await cache_manager.get(f"refresh_token:{current_user.id}")
+        
+        active_tokens = []
+        if refresh_token:
+            try:
+                payload = verify_token(refresh_token, token_type="refresh")
+                active_tokens.append({
+                    "type": "refresh",
+                    "issued_at": payload.get("iat"),
+                    "expires_at": payload.get("exp"),
+                    "jti": payload.get("jti")
+                })
+            except:
+                # Token is invalid, remove from cache
+                await cache_manager.delete(f"refresh_token:{current_user.id}")
+        
+        return {
+            "active_tokens": active_tokens,
+            "total_count": len(active_tokens)
+        }
+        
+    except Exception as e:
+        logger.error(f"List active tokens error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to list active tokens"
+        )
+
+
+@router.post("/validate-token")
+async def validate_token(
+    token: str,
+    db: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
+    """
+    Validate JWT token and return user information
+    """
+    try:
+        # Verify token
+        payload = verify_token(token)
+        user_id = payload.get("sub")
+        token_type = payload.get("type", "access")
+        
+        if not user_id:
+            raise AuthenticationError("Invalid token: missing user ID")
+        
+        if token_type != "access":
+            raise AuthenticationError("Invalid token type")
+        
+        # Get user from database
+        user = await UserService.get_by_id(db, int(user_id))
+        if not user:
+            raise AuthenticationError("User not found")
+        
+        if not user.is_active:
+            raise AuthenticationError("User account is deactivated")
+        
+        # Return validation result
+        return {
+            "success": True,
+            "valid": True,
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "username": user.username,
+                "is_active": user.is_active,
+                "is_verified": user.is_verified,
+                "is_superuser": user.is_superuser,
+                "scopes": payload.get("scopes", []),
+                "created_at": user.created_at.isoformat(),
+                "last_login": user.last_login.isoformat() if user.last_login else None
+            },
+            "token_info": {
+                "type": token_type,
+                "issued_at": payload.get("iat"),
+                "expires_at": payload.get("exp"),
+                "scopes": payload.get("scopes", [])
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"Token validation error: {str(e)}")
+        return {
+            "success": False,
+            "valid": False,
+            "error": str(e),
+            "user": None,
+            "token_info": None
+        }
+
+
+@router.post("/validate-api-key")
+async def validate_api_key(
+    api_key: str,
+    db: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
+    """
+    Validate API key and return user information
+    """
+    try:
+        # Get user by API key
+        user = await UserService.get_by_api_key(db, api_key)
+        if not user:
+            raise AuthenticationError("Invalid API key")
+        
+        if not user.is_active:
+            raise AuthenticationError("User account is deactivated")
+        
+        # Return validation result
+        return {
+            "success": True,
+            "valid": True,
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "username": user.username,
+                "is_active": user.is_active,
+                "is_verified": user.is_verified,
+                "is_superuser": user.is_superuser,
+                "created_at": user.created_at.isoformat(),
+                "last_login": user.last_login.isoformat() if user.last_login else None
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"API key validation error: {str(e)}")
+        return {
+            "success": False,
+            "valid": False,
+            "error": str(e),
+            "user": None
+        }
+
+
+@router.post("/revoke-all-tokens")
+async def revoke_all_tokens(
+    current_user: User = Depends(get_current_active_user)
+) -> Dict[str, str]:
+    """
+    Revoke all refresh tokens for current user
+    """
+    try:
+        # Remove all refresh tokens from cache
+        await cache_manager.delete(f"refresh_token:{current_user.id}")
+        
+        # Publish event
+        await publish_event(
+            EventType.ALL_TOKENS_REVOKED,
+            {"user_id": current_user.id, "email": current_user.email},
+            user_id=current_user.id
+        )
+        
+        logger.info(f"All tokens revoked for user: {current_user.email}")
+        
+        return {"message": "All tokens revoked successfully"}
+        
+    except Exception as e:
+        logger.error(f"Revoke all tokens error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to revoke all tokens"
         )

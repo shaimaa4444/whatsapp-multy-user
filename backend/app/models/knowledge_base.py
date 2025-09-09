@@ -63,8 +63,8 @@ class KnowledgeBase(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="knowledge_bases")
-    documents = relationship("KnowledgeDocument", back_populates="knowledge_base", cascade="all, delete-orphan")
+    user = relationship("User")  # Removed back_populates temporarily
+    documents = relationship("KnowledgeDocument", cascade="all, delete-orphan")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<KnowledgeBase(id={self.id}, name='{self.name}', status='{self.status.value}')>"
@@ -153,9 +153,9 @@ class KnowledgeDocument(Base):
     processed_at = Column(DateTime(timezone=True), nullable=True)
     
     # Relationships
-    knowledge_base = relationship("KnowledgeBase", back_populates="documents")
+    knowledge_base = relationship("KnowledgeBase")  # Removed back_populates temporarily
     file_upload = relationship("FileUpload")
-    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
+    chunks = relationship("DocumentChunk", cascade="all, delete-orphan")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<KnowledgeDocument(id={self.id}, title='{self.title}', status='{self.status.value}')>"
@@ -216,7 +216,7 @@ class DocumentChunk(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    document = relationship("KnowledgeDocument", back_populates="chunks")
+    document = relationship("KnowledgeDocument")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<DocumentChunk(id={self.id}, document_id={self.document_id}, chunk_index={self.chunk_index})>"

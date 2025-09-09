@@ -14,19 +14,19 @@ from app.core import (
     get_db,
     get_current_active_user,
     get_current_superuser,
-    logger,
+    get_logger,
     publish_event,
     EventType,
-    cache_manager
+    get_cache_manager
 )
 from app.models import User, Conversation
 from app.schemas import (
     ConversationResponse,
     ConversationCreate,
     ConversationUpdate,
-    ConversationList,
-    ConversationStats,
-    ConversationExport,
+    ConversationListResponse,
+    ConversationStatsResponse,
+    ConversationExportResponse,
     MessageResponse
 )
 from app.services import (
@@ -36,15 +36,15 @@ from app.services import (
     AIService
 )
 from app.core.exceptions import (
-    NotFoundError,
+    RecordNotFoundError,
     ValidationError,
-    PermissionError
+    AuthorizationError
 )
 
 router = APIRouter()
 
 
-@router.get("/", response_model=ConversationList)
+@router.get("/", response_model=ConversationListResponse)
 async def get_conversations(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
@@ -80,7 +80,7 @@ async def get_conversations(
         }
         
     except Exception as e:
-        logger.error(f"Get conversations error: {str(e)}")
+        get_logger().error(f"Get conversations error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve conversations"
@@ -136,12 +136,12 @@ async def create_conversation(
             user_id=current_user.id
         )
         
-        logger.info(f"Conversation created: {current_user.email} - {conversation_data.contact_phone}")
+        get_logger().info(f"Conversation created: {current_user.email} - {conversation_data.contact_phone}")
         
         return conversation
         
     except Exception as e:
-        logger.error(f"Create conversation error: {str(e)}")
+        get_logger().error(f"Create conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -161,10 +161,10 @@ async def get_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Update last accessed
         await ConversationService.update_last_accessed(db, conversation_id)
@@ -172,7 +172,7 @@ async def get_conversation(
         return conversation
         
     except Exception as e:
-        logger.error(f"Get conversation error: {str(e)}")
+        get_logger().error(f"Get conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
@@ -193,10 +193,10 @@ async def update_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         updated_conversation = await ConversationService.update(
             db,
@@ -205,7 +205,8 @@ async def update_conversation(
         )
         
         # Clear conversation cache
-        await cache_manager.delete(f"conversation:{conversation_id}")
+        # TODO: Implement cache manager
+        # await cache_manager.delete(f"conversation:{conversation_id}")
         
         # Publish conversation updated event
         await publish_event(
@@ -218,12 +219,12 @@ async def update_conversation(
             user_id=current_user.id
         )
         
-        logger.info(f"Conversation updated: {current_user.email} - {conversation_id}")
+        get_logger().info(f"Conversation updated: {current_user.email} - {conversation_id}")
         
         return updated_conversation
         
     except Exception as e:
-        logger.error(f"Update conversation error: {str(e)}")
+        get_logger().error(f"Update conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -243,16 +244,17 @@ async def delete_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Soft delete conversation
         await ConversationService.soft_delete(db, conversation_id)
         
         # Clear conversation cache
-        await cache_manager.delete(f"conversation:{conversation_id}")
+        # TODO: Implement cache manager
+        # await cache_manager.delete(f"conversation:{conversation_id}")
         
         # Publish conversation deleted event
         await publish_event(
@@ -265,12 +267,12 @@ async def delete_conversation(
             user_id=current_user.id
         )
         
-        logger.info(f"Conversation deleted: {current_user.email} - {conversation_id}")
+        get_logger().info(f"Conversation deleted: {current_user.email} - {conversation_id}")
         
         return {"message": "Conversation deleted successfully"}
         
     except Exception as e:
-        logger.error(f"Delete conversation error: {str(e)}")
+        get_logger().error(f"Delete conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -292,10 +294,10 @@ async def get_conversation_messages(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         messages = await MessageService.get_conversation_messages(
             db,
@@ -307,7 +309,7 @@ async def get_conversation_messages(
         return messages
         
     except Exception as e:
-        logger.error(f"Get conversation messages error: {str(e)}")
+        get_logger().error(f"Get conversation messages error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
@@ -328,10 +330,10 @@ async def start_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         if conversation.status == "active":
             return {"message": "Conversation is already active"}
@@ -357,12 +359,12 @@ async def start_conversation(
             user_id=current_user.id
         )
         
-        logger.info(f"Conversation started: {current_user.email} - {conversation_id}")
+        get_logger().info(f"Conversation started: {current_user.email} - {conversation_id}")
         
         return {"message": "Conversation started successfully"}
         
     except Exception as e:
-        logger.error(f"Start conversation error: {str(e)}")
+        get_logger().error(f"Start conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -382,10 +384,10 @@ async def stop_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         if conversation.status == "paused":
             return {"message": "Conversation is already paused"}
@@ -407,19 +409,19 @@ async def stop_conversation(
             user_id=current_user.id
         )
         
-        logger.info(f"Conversation stopped: {current_user.email} - {conversation_id}")
+        get_logger().info(f"Conversation stopped: {current_user.email} - {conversation_id}")
         
         return {"message": "Conversation stopped successfully"}
         
     except Exception as e:
-        logger.error(f"Stop conversation error: {str(e)}")
+        get_logger().error(f"Stop conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
 
 
-@router.get("/{conversation_id}/stats", response_model=ConversationStats)
+@router.get("/{conversation_id}/stats", response_model=ConversationStatsResponse)
 async def get_conversation_stats(
     conversation_id: UUID,
     current_user: User = Depends(get_current_active_user),
@@ -432,28 +434,28 @@ async def get_conversation_stats(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         stats = await ConversationService.get_conversation_stats(db, conversation_id)
         
         return stats
         
     except Exception as e:
-        logger.error(f"Get conversation stats error: {str(e)}")
+        get_logger().error(f"Get conversation stats error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve conversation statistics"
         )
 
 
-@router.post("/{conversation_id}/export", response_model=ConversationExport)
+@router.post("/{conversation_id}/export", response_model=ConversationExportResponse)
 async def export_conversation(
     conversation_id: UUID,
-    format: str = Query("json", regex="^(json|csv|txt)$"),
     background_tasks: BackgroundTasks,
+    format: str = Query("json", regex="^(json|csv|txt)$"),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ) -> Dict[str, Any]:
@@ -464,10 +466,10 @@ async def export_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Generate export in background
         export_task = await ConversationService.create_export_task(
@@ -484,7 +486,7 @@ async def export_conversation(
             format
         )
         
-        logger.info(f"Conversation export requested: {current_user.email} - {conversation_id}")
+        get_logger().info(f"Conversation export requested: {current_user.email} - {conversation_id}")
         
         return {
             "export_id": export_task.id,
@@ -493,7 +495,7 @@ async def export_conversation(
         }
         
     except Exception as e:
-        logger.error(f"Export conversation error: {str(e)}")
+        get_logger().error(f"Export conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -513,22 +515,22 @@ async def archive_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         await ConversationService.archive(db, conversation_id)
         
         # Clear conversation cache
-        await cache_manager.delete(f"conversation:{conversation_id}")
+        await get_cache_manager().delete(f"conversation:{conversation_id}")
         
-        logger.info(f"Conversation archived: {current_user.email} - {conversation_id}")
+        get_logger().info(f"Conversation archived: {current_user.email} - {conversation_id}")
         
         return {"message": "Conversation archived successfully"}
         
     except Exception as e:
-        logger.error(f"Archive conversation error: {str(e)}")
+        get_logger().error(f"Archive conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -548,22 +550,22 @@ async def unarchive_conversation(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         await ConversationService.unarchive(db, conversation_id)
         
         # Clear conversation cache
-        await cache_manager.delete(f"conversation:{conversation_id}")
+        await get_cache_manager().delete(f"conversation:{conversation_id}")
         
-        logger.info(f"Conversation unarchived: {current_user.email} - {conversation_id}")
+        get_logger().info(f"Conversation unarchived: {current_user.email} - {conversation_id}")
         
         return {"message": "Conversation unarchived successfully"}
         
     except Exception as e:
-        logger.error(f"Unarchive conversation error: {str(e)}")
+        get_logger().error(f"Unarchive conversation error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -571,7 +573,7 @@ async def unarchive_conversation(
 
 
 # Admin endpoints
-@router.get("/admin/all", response_model=ConversationList)
+@router.get("/admin/all", response_model=ConversationListResponse)
 async def get_all_conversations(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -598,7 +600,7 @@ async def get_all_conversations(
         }
         
     except Exception as e:
-        logger.error(f"Get all conversations error: {str(e)}")
+        get_logger().error(f"Get all conversations error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve conversations"

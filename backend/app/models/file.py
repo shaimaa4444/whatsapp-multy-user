@@ -83,9 +83,9 @@ class File(Base):
     processed_at = Column(DateTime(timezone=True), nullable=True)
     
     # العلاقات
-    user = relationship("User", back_populates="files")
-    knowledge_base = relationship("KnowledgeBase", back_populates="files")
-    chunks = relationship("DocumentChunk", back_populates="file", cascade="all, delete-orphan")
+    user = relationship("User")  # Removed back_populates temporarily
+    knowledge_base = relationship("KnowledgeBase")  # Removed back_populates temporarily
+    chunks = relationship("FileDocumentChunk", cascade="all, delete-orphan")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<File(id={self.id}, filename='{self.filename}', user_id={self.user_id})>"
@@ -141,10 +141,10 @@ class FileKnowledgeBase(Base):
     last_indexed_at = Column(DateTime(timezone=True), nullable=True)
     
     # العلاقات
-    user = relationship("User", back_populates="knowledge_bases")
-    files = relationship("File", back_populates="knowledge_base", cascade="all, delete-orphan")
-    conversations = relationship("Conversation", back_populates="knowledge_base")
-    chunks = relationship("DocumentChunk", back_populates="knowledge_base", cascade="all, delete-orphan")
+    user = relationship("User")  # Removed back_populates temporarily
+    # files = relationship("File", cascade="all, delete-orphan")  # Temporarily disabled
+    # conversations = relationship("Conversation")  # Temporarily disabled
+    # chunks = relationship("FileDocumentChunk", cascade="all, delete-orphan")  # Temporarily disabled
     
     def __repr__(self):
         return f"<KnowledgeBase(id={self.id}, name='{self.name}', user_id={self.user_id})>"
@@ -183,8 +183,8 @@ class FileDocumentChunk(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
     
     # العلاقات
-    file = relationship("File", back_populates="chunks")
-    knowledge_base = relationship("KnowledgeBase", back_populates="chunks")
+    file = relationship("File")  # Removed back_populates temporarily
+    knowledge_base = relationship("KnowledgeBase")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<DocumentChunk(id={self.id}, file_id={self.file_id}, chunk_index={self.chunk_index})>"

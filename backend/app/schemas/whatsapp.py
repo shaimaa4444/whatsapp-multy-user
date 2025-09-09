@@ -3,14 +3,22 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 from enum import Enum
 
-from app.models.whatsapp import ConnectionStatus
+
+class ConnectionStatusEnum(str, Enum):
+    """Connection status enumeration for schemas"""
+    PENDING = "pending"
+    CONNECTING = "connecting"
+    CONNECTED = "connected"
+    DISCONNECTED = "disconnected"
+    ERROR = "error"
+    EXPIRED = "expired"
 
 
 # Response Schemas
 class WhatsAppConnectionResponse(BaseModel):
     """Schema for WhatsApp connection status response"""
     user_id: int
-    status: ConnectionStatus
+    status: ConnectionStatusEnum
     phone_number: Optional[str] = None
     whatsapp_business_account_id: Optional[str] = None
     connected_at: Optional[datetime] = None

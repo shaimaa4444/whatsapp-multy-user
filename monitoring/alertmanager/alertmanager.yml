@@ -1,0 +1,250 @@
+global:
+  # SMTP configuration for email alerts
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_from: 'alerts@saas-whatsapp.com'
+  smtp_auth_username: 'alerts@saas-whatsapp.com'
+  smtp_auth_password: 'your-app-password'
+  smtp_require_tls: true
+
+  # Slack configuration
+  slack_api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+
+# Templates for alert messages
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'
+
+# Route configuration
+route:
+  group_by: ['alertname', 'cluster', 'service']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 1h
+  receiver: 'default-receiver'
+  routes:
+    # Critical alerts - immediate notification
+    - match:
+        severity: critical
+      receiver: 'critical-alerts'
+      group_wait: 0s
+      repeat_interval: 5m
+      routes:
+        # Application down - immediate Slack + SMS
+        - match:
+            alertname: ApplicationDown
+          receiver: 'app-down-alerts'
+        # Database down - immediate notification
+        - match:
+            alertname: DatabaseDown
+          receiver: 'database-alerts'
+        # Security incidents - immediate escalation
+        - match:
+            service: security
+          receiver: 'security-alerts'
+
+    # Warning alerts - less frequent notifications
+    - match:
+        severity: warning
+      receiver: 'warning-alerts'
+      group_interval: 5m
+      repeat_interval: 30m
+
+    # Business alerts - during business hours only
+    - match:
+        service: business
+      receiver: 'business-alerts'
+      active_time_intervals:
+        - business-hours
+
+    # Infrastructure alerts
+    - match:
+        service: infrastructure
+      receiver: 'infrastructure-alerts'
+      group_interval: 2m
+      repeat_interval: 15m
+
+# Receivers configuration
+receivers:
+  # Default receiver
+  - name: 'default-receiver'
+    email_configs:
+      - to: 'devops@saas-whatsapp.com'
+        subject: '[SaaS WhatsApp] Alert: {{ .GroupLabels.alertname }}'
+        body: |
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Labels: {{ range .Labels.SortedPairs }}{{ .Name }}={{ .Value }} {{ end }}
+          {{ end }}
+
+  # Critical alerts - multiple channels
+  - name: 'critical-alerts'
+    email_configs:
+      - to: 'devops@saas-whatsapp.com,cto@saas-whatsapp.com'
+        subject: '🚨 CRITICAL: {{ .GroupLabels.alertname }}'
+        body: |
+          CRITICAL ALERT TRIGGERED!
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Severity: {{ .Labels.severity }}
+          Service: {{ .Labels.service }}
+          Time: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+          {{ end }}
+          
+          Please investigate immediately!
+    slack_configs:
+      - channel: '#alerts-critical'
+        title: '🚨 Critical Alert: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Service:* {{ .Labels.service }}
+          *Severity:* {{ .Labels.severity }}
+          {{ end }}
+        color: 'danger'
+        send_resolved: true
+
+  # Application down alerts
+  - name: 'app-down-alerts'
+    email_configs:
+      - to: 'devops@saas-whatsapp.com,oncall@saas-whatsapp.com'
+        subject: '🔥 APPLICATION DOWN: SaaS WhatsApp'
+        body: |
+          THE APPLICATION IS DOWN!
+          
+          This requires immediate attention.
+          
+          {{ range .Alerts }}
+          Description: {{ .Annotations.description }}
+          Started: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+          {{ end }}
+    slack_configs:
+      - channel: '#alerts-critical'
+        title: '🔥 APPLICATION DOWN'
+        text: 'SaaS WhatsApp application is not responding. Immediate action required!'
+        color: 'danger'
+    # Add webhook for SMS/phone notifications
+    webhook_configs:
+      - url: 'https://api.twilio.com/2010-04-01/Accounts/YOUR_ACCOUNT_SID/Messages.json'
+        http_config:
+          basic_auth:
+            username: 'YOUR_ACCOUNT_SID'
+            password: 'YOUR_AUTH_TOKEN'
+
+  # Database alerts
+  - name: 'database-alerts'
+    email_configs:
+      - to: 'dba@saas-whatsapp.com,devops@saas-whatsapp.com'
+        subject: '🗄️ Database Alert: {{ .GroupLabels.alertname }}'
+        body: |
+          Database issue detected:
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          {{ end }}
+    slack_configs:
+      - channel: '#alerts-database'
+        title: '🗄️ Database Alert'
+        color: 'warning'
+
+  # Security alerts
+  - name: 'security-alerts'
+    email_configs:
+      - to: 'security@saas-whatsapp.com,devops@saas-whatsapp.com'
+        subject: '🛡️ SECURITY ALERT: {{ .GroupLabels.alertname }}'
+        body: |
+          SECURITY INCIDENT DETECTED!
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Time: {{ .StartsAt.Format "2006-01-02 15:04:05" }}
+          {{ end }}
+          
+          Please investigate immediately for potential security breach.
+    slack_configs:
+      - channel: '#alerts-security'
+        title: '🛡️ Security Alert'
+        color: 'danger'
+        send_resolved: true
+
+  # Warning alerts
+  - name: 'warning-alerts'
+    email_configs:
+      - to: 'devops@saas-whatsapp.com'
+        subject: '⚠️ Warning: {{ .GroupLabels.alertname }}'
+        body: |
+          Warning alert triggered:
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Service: {{ .Labels.service }}
+          {{ end }}
+    slack_configs:
+      - channel: '#alerts-warnings'
+        title: '⚠️ Warning Alert'
+        color: 'warning'
+
+  # Business alerts
+  - name: 'business-alerts'
+    email_configs:
+      - to: 'business@saas-whatsapp.com,product@saas-whatsapp.com'
+        subject: '📊 Business Metric Alert: {{ .GroupLabels.alertname }}'
+        body: |
+          Business metric alert:
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          {{ end }}
+    slack_configs:
+      - channel: '#alerts-business'
+        title: '📊 Business Alert'
+        color: 'good'
+
+  # Infrastructure alerts
+  - name: 'infrastructure-alerts'
+    email_configs:
+      - to: 'infrastructure@saas-whatsapp.com'
+        subject: '🏗️ Infrastructure Alert: {{ .GroupLabels.alertname }}'
+        body: |
+          Infrastructure alert:
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          {{ end }}
+    slack_configs:
+      - channel: '#alerts-infrastructure'
+        title: '🏗️ Infrastructure Alert'
+        color: 'warning'
+
+# Time intervals
+time_intervals:
+  - name: business-hours
+    time_intervals:
+      - times:
+          - start_time: '09:00'
+            end_time: '17:00'
+        weekdays: ['monday:friday']
+        location: 'UTC'
+
+# Inhibit rules - prevent spam
+inhibit_rules:
+  # Inhibit warning alerts when critical alerts are firing
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity="warning"
+    equal: ['alertname', 'service']
+
+  # Inhibit individual service alerts when application is down
+  - source_matchers:
+      - alertname="ApplicationDown"
+    target_matchers:
+      - service=~"database|redis|ai-service|whatsapp-api"
+    equal: ['instance']

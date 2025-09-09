@@ -11,8 +11,15 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     DEBUG: bool = config("DEBUG", default=True, cast=bool)
     ENVIRONMENT: str = config("ENVIRONMENT", default="development")
+    API_V1_STR: str = "/api/v1"
     HOST: str = config("HOST", default="0.0.0.0")
     PORT: int = config("PORT", default=8000, cast=int)
+    
+    # Middleware Settings
+    ENABLE_RATE_LIMITING: bool = config("ENABLE_RATE_LIMITING", default=True, cast=bool)
+    RATE_LIMIT_REQUESTS: int = config("RATE_LIMIT_REQUESTS", default=100, cast=int)
+    RATE_LIMIT_WINDOW: int = config("RATE_LIMIT_WINDOW", default=60, cast=int)
+    LOG_REQUESTS: bool = config("LOG_REQUESTS", default=True, cast=bool)
     
     # Security
     SECRET_KEY: str = config("SECRET_KEY", default="your-secret-key-change-in-production")
@@ -26,13 +33,34 @@ class Settings(BaseSettings):
         default="http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001",
         cast=lambda v: [i.strip() for i in v.split(",")]
     )
+    BACKEND_CORS_ORIGINS: List[str] = config(
+        "BACKEND_CORS_ORIGINS", 
+        default="http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001",
+        cast=lambda v: [i.strip() for i in v.split(",")]
+    )
+    ALLOWED_ORIGINS: List[str] = config(
+        "ALLOWED_ORIGINS", 
+        default="http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001",
+        cast=lambda v: [i.strip() for i in v.split(",")]
+    )
+    FRONTEND_URL: str = config("FRONTEND_URL", default="http://localhost:3000")
+    SERVE_STATIC_FILES: bool = config("SERVE_STATIC_FILES", default=True, cast=bool)
     
     # Database
     DATABASE_URL: str = config(
         "DATABASE_URL", 
-        default="postgresql://postgres:password@localhost:5432/whatsapp_saas"
+        default="sqlite:///./whatsapp_saas.db"
+    )
+    ASYNC_DATABASE_URL: str = config(
+        "ASYNC_DATABASE_URL", 
+        default="sqlite+aiosqlite:///./whatsapp_saas.db"
     )
     DATABASE_ECHO: bool = config("DATABASE_ECHO", default=False, cast=bool)
+    DATABASE_POOL_SIZE: int = config("DATABASE_POOL_SIZE", default=10, cast=int)
+    DATABASE_MAX_OVERFLOW: int = config("DATABASE_MAX_OVERFLOW", default=20, cast=int)
+    DATABASE_POOL_TIMEOUT: int = config("DATABASE_POOL_TIMEOUT", default=30, cast=int)
+    DATABASE_POOL_RECYCLE: int = config("DATABASE_POOL_RECYCLE", default=3600, cast=int)
+    AUTO_MIGRATE: bool = config("AUTO_MIGRATE", default=True, cast=bool)
     
     # Redis
     REDIS_URL: str = config("REDIS_URL", default="redis://localhost:6379/0")
@@ -40,9 +68,17 @@ class Settings(BaseSettings):
     
     # File Upload
     UPLOAD_DIR: str = config("UPLOAD_DIR", default="uploads")
+    TEMP_DIR: str = config("TEMP_DIR", default="temp")
     MAX_FILE_SIZE: int = config("MAX_FILE_SIZE", default=50 * 1024 * 1024, cast=int)  # 50MB
+    MAX_FILE_SIZE_PER_USER: int = config("MAX_FILE_SIZE_PER_USER", default=500 * 1024 * 1024, cast=int)  # 500MB
+    MAX_REQUEST_SIZE: int = config("MAX_REQUEST_SIZE", default=100 * 1024 * 1024, cast=int)  # 100MB
     ALLOWED_FILE_TYPES: List[str] = config(
         "ALLOWED_FILE_TYPES",
+        default="pdf,doc,docx,txt,csv,xlsx,xls,jpg,jpeg,png,gif,mp3,wav,mp4,avi",
+        cast=lambda v: [i.strip() for i in v.split(",")]
+    )
+    ALLOWED_FILE_EXTENSIONS: List[str] = config(
+        "ALLOWED_FILE_EXTENSIONS",
         default="pdf,doc,docx,txt,csv,xlsx,xls,jpg,jpeg,png,gif,mp3,wav,mp4,avi",
         cast=lambda v: [i.strip() for i in v.split(",")]
     )
@@ -54,9 +90,12 @@ class Settings(BaseSettings):
     
     # WhatsApp
     WHATSAPP_VERIFY_TOKEN: str = config("WHATSAPP_VERIFY_TOKEN", default="your-verify-token")
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: str = config("WHATSAPP_WEBHOOK_VERIFY_TOKEN", default="your-verify-token")
     WHATSAPP_ACCESS_TOKEN: str = config("WHATSAPP_ACCESS_TOKEN", default="")
     WHATSAPP_PHONE_NUMBER_ID: str = config("WHATSAPP_PHONE_NUMBER_ID", default="")
     WHATSAPP_BUSINESS_ACCOUNT_ID: str = config("WHATSAPP_BUSINESS_ACCOUNT_ID", default="")
+    WHATSAPP_WEBHOOK_SECRET: str = config("WHATSAPP_WEBHOOK_SECRET", default="")
+    WHATSAPP_API_URL: str = config("WHATSAPP_API_URL", default="https://graph.facebook.com/v18.0")
     
     # OpenAI
     OPENAI_API_KEY: str = config("OPENAI_API_KEY", default="")
@@ -72,6 +111,7 @@ class Settings(BaseSettings):
     
     # Google Gemini
     GEMINI_API_KEY: str = config("GEMINI_API_KEY", default="")
+    GOOGLE_API_KEY: str = config("GOOGLE_API_KEY", default="")
     GEMINI_MODEL: str = config("GEMINI_MODEL", default="gemini-pro")
     GEMINI_MAX_TOKENS: int = config("GEMINI_MAX_TOKENS", default=1000, cast=int)
     GEMINI_TEMPERATURE: float = config("GEMINI_TEMPERATURE", default=0.7, cast=float)
@@ -131,6 +171,35 @@ class Settings(BaseSettings):
         default="ar,en,fr",
         cast=lambda v: [i.strip() for i in v.split(",")]
     )
+    
+    # Webhook Tokens
+    AI_WEBHOOK_TOKEN: str = config("AI_WEBHOOK_TOKEN", default="")
+    SYSTEM_WEBHOOK_TOKEN: str = config("SYSTEM_WEBHOOK_TOKEN", default="")
+    EMAIL_WEBHOOK_TOKEN: str = config("EMAIL_WEBHOOK_TOKEN", default="")
+    
+    # Additional Services
+    AI_SERVICE_URL: str = config("AI_SERVICE_URL", default="http://localhost:8001")
+    APP_VERSION: str = VERSION  # Alias for compatibility
+    
+    # Email Settings (additional)
+    EMAIL_ENABLED: bool = config("EMAIL_ENABLED", default=False, cast=bool)
+    EMAIL_HOST: str = config("EMAIL_HOST", default="smtp.gmail.com")
+    EMAIL_PORT: int = config("EMAIL_PORT", default=587, cast=int)
+    EMAIL_USER: str = config("EMAIL_USER", default="")
+    EMAIL_PASSWORD: str = config("EMAIL_PASSWORD", default="")
+    EMAIL_USE_TLS: bool = config("EMAIL_USE_TLS", default=True, cast=bool)
+    EMAIL_FROM: str = config("EMAIL_FROM", default="noreply@whatsapp-saas.com")
+    EMAIL_FROM_NAME: str = config("EMAIL_FROM_NAME", default="WhatsApp SaaS")
+    
+    # SMTP Settings (additional)
+    SMTP_FROM_EMAIL: str = config("SMTP_FROM_EMAIL", default="noreply@whatsapp-saas.com")
+    SMTP_HOST: str = config("SMTP_HOST", default="smtp.gmail.com")
+    SMTP_PORT: int = config("SMTP_PORT", default=587, cast=int)
+    SMTP_USERNAME: str = config("SMTP_USERNAME", default="")
+    SMTP_PASSWORD: str = config("SMTP_PASSWORD", default="")
+    SMTP_TLS: bool = config("SMTP_TLS", default=True, cast=bool)
+    
+
     
     model_config = {
         "env_file": ".env",

@@ -168,7 +168,7 @@ class UserSetting(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="settings")
+    user = relationship("User")  # Removed back_populates temporarily
     
     # Unique constraint on user_id + key
     __table_args__ = (
@@ -270,7 +270,7 @@ class WhatsAppConfig(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="whatsapp_configs")
+    user = relationship("User")  # Removed back_populates temporarily
     
     def __repr__(self):
         return f"<WhatsAppConfig(id={self.id}, phone='{self.phone_number}', connected={self.is_connected})>"
@@ -405,7 +405,7 @@ class AIConfig(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    user = relationship("User", back_populates="ai_configs")
+    user = relationship("User")  # Removed back_populates temporarily
     knowledge_base = relationship("KnowledgeBase")
     
     def __repr__(self):

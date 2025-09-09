@@ -14,20 +14,21 @@ from app.core import (
     get_db,
     get_current_active_user,
     get_current_superuser,
-    logger,
+    get_logger,
     publish_event,
-    EventType,
-    cache_manager
+    EventType
+    # cache_manager  # TODO: Implement cache_manager
 )
 from app.models import User, Message, Conversation
 from app.schemas import (
     MessageResponse,
     MessageCreate,
     MessageUpdate,
-    MessageList,
-    MessageStats,
-    MessageSearch,
-    AIResponse
+    MessageListResponse,
+    MessageStatsResponse,
+    MessageSearchRequest,
+    MessageSearchResponse,
+    AIQueryResponse
 )
 from app.services import (
     MessageService,
@@ -37,15 +38,18 @@ from app.services import (
     FileService
 )
 from app.core.exceptions import (
-    NotFoundError,
+    RecordNotFoundError,
     ValidationError,
-    PermissionError
+    AuthorizationError
 )
+
+# Initialize logger
+logger = get_logger(__name__)
 
 router = APIRouter()
 
 
-@router.get("/", response_model=MessageList)
+@router.get("/", response_model=MessageListResponse)
 async def get_messages(
     conversation_id: Optional[UUID] = Query(None),
     skip: int = Query(0, ge=0),
@@ -101,10 +105,10 @@ async def send_message(
         conversation = await ConversationService.get_by_id(db, message_data.conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Create message
         message = await MessageService.create(
@@ -169,10 +173,10 @@ async def send_media_message(
         conversation = await ConversationService.get_by_id(db, conversation_id)
         
         if not conversation:
-            raise NotFoundError("Conversation not found")
+            raise RecordNotFoundError("Conversation not found")
         
         if conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Upload file
         file_info = await FileService.upload_media(
@@ -249,13 +253,13 @@ async def get_message(
         message = await MessageService.get_by_id(db, message_id)
         
         if not message:
-            raise NotFoundError("Message not found")
+            raise RecordNotFoundError("Message not found")
         
         # Verify user has access to this message's conversation
         conversation = await ConversationService.get_by_id(db, message.conversation_id)
         
         if not conversation or conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         return message
         
@@ -281,13 +285,13 @@ async def update_message(
         message = await MessageService.get_by_id(db, message_id)
         
         if not message:
-            raise NotFoundError("Message not found")
+            raise RecordNotFoundError("Message not found")
         
         # Verify user has access to this message's conversation
         conversation = await ConversationService.get_by_id(db, message.conversation_id)
         
         if not conversation or conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Only allow updating certain fields
         allowed_fields = ["metadata", "is_read", "is_starred"]
@@ -323,13 +327,13 @@ async def delete_message(
         message = await MessageService.get_by_id(db, message_id)
         
         if not message:
-            raise NotFoundError("Message not found")
+            raise RecordNotFoundError("Message not found")
         
         # Verify user has access to this message's conversation
         conversation = await ConversationService.get_by_id(db, message.conversation_id)
         
         if not conversation or conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Soft delete message
         await MessageService.soft_delete(db, message_id)
@@ -357,9 +361,9 @@ async def delete_message(
         )
 
 
-@router.post("/search", response_model=MessageList)
+@router.post("/search", response_model=MessageListResponse)
 async def search_messages(
-    search_data: MessageSearch,
+    search_data: MessageSearchRequest,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ) -> Dict[str, Any]:
@@ -395,7 +399,7 @@ async def search_messages(
         )
 
 
-@router.post("/{message_id}/ai-response", response_model=AIResponse)
+@router.post("/{message_id}/ai-response", response_model=AIQueryResponse)
 async def generate_ai_response(
     message_id: UUID,
     background_tasks: BackgroundTasks,
@@ -409,13 +413,13 @@ async def generate_ai_response(
         message = await MessageService.get_by_id(db, message_id)
         
         if not message:
-            raise NotFoundError("Message not found")
+            raise RecordNotFoundError("Message not found")
         
         # Verify user has access to this message's conversation
         conversation = await ConversationService.get_by_id(db, message.conversation_id)
         
         if not conversation or conversation.user_id != current_user.id:
-            raise PermissionError("Access denied")
+            raise AuthorizationError("Access denied")
         
         # Generate AI response in background
         background_tasks.add_task(
@@ -459,7 +463,7 @@ async def bulk_mark_read(
             if message:
                 conversation = await ConversationService.get_by_id(db, message.conversation_id)
                 if not conversation or conversation.user_id != current_user.id:
-                    raise PermissionError(f"Access denied for message {message_id}")
+                    raise AuthorizationError(f"Access denied for message {message_id}")
         
         # Mark messages as read
         updated_count = await MessageService.bulk_mark_read(db, message_ids)
@@ -476,7 +480,7 @@ async def bulk_mark_read(
         )
 
 
-@router.get("/stats", response_model=MessageStats)
+@router.get("/stats", response_model=MessageStatsResponse)
 async def get_message_stats(
     conversation_id: Optional[UUID] = Query(None),
     date_from: Optional[datetime] = Query(None),
@@ -535,7 +539,7 @@ async def whatsapp_webhook(
 
 
 # Admin endpoints
-@router.get("/admin/all", response_model=MessageList)
+@router.get("/admin/all", response_model=MessageListResponse)
 async def get_all_messages(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -569,7 +573,7 @@ async def get_all_messages(
         )
 
 
-@router.get("/admin/stats", response_model=MessageStats)
+@router.get("/admin/stats", response_model=MessageStatsResponse)
 async def get_admin_message_stats(
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),

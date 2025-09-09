@@ -1,0 +1,164 @@
+# Development Docker Compose
+version: '3.8'
+
+services:
+  # Frontend Development
+  frontend-dev:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: builder
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    environment:
+      - NODE_ENV=development
+      - NEXT_TELEMETRY_DISABLED=1
+      - WATCHPACK_POLLING=true
+    command: npm run dev
+    networks:
+      - saas-network
+    depends_on:
+      - backend-dev
+
+  # Backend Development
+  backend-dev:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ./backend/data:/app/data
+    environment:
+      - ENVIRONMENT=development
+      - DEBUG=true
+      - DATABASE_URL=sqlite:///./data/saas_ai_whatsapp.db
+      - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET=dev-secret-key-change-in-production
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+    command: uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+    networks:
+      - saas-network
+    depends_on:
+      - redis
+
+  # AI Services Development
+  ai-services-dev:
+    build:
+      context: ./packages/ai-services
+      dockerfile: Dockerfile
+    ports:
+      - "3002:3002"
+    volumes:
+      - ./packages/ai-services:/app
+      - /app/node_modules
+      - ./packages/ai-services/data:/app/data
+    environment:
+      - NODE_ENV=development
+      - DEBUG=true
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - HUGGINGFACE_API_KEY=${HUGGINGFACE_API_KEY}
+      - REDIS_URL=redis://redis:6379/1
+      - BACKEND_API_URL=http://backend-dev:8000
+    command: npm run dev
+    networks:
+      - saas-network
+    depends_on:
+      - redis
+      - backend-dev
+
+  # WhatsApp Gateway Development
+  gateway-dev:
+    build:
+      context: ./packages/gateway
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./packages/gateway:/app
+      - /app/node_modules
+      - ./packages/gateway/sessions:/app/sessions
+      - ./packages/gateway/uploads:/app/uploads
+    environment:
+      - NODE_ENV=development
+      - DEBUG=true
+      - REDIS_URL=redis://redis:6379/2
+      - BACKEND_API_URL=http://backend-dev:8000
+      - AI_SERVICES_URL=http://ai-services-dev:3002
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - API_KEY=${GATEWAY_API_KEY}
+    command: npm run dev
+    networks:
+      - saas-network
+    depends_on:
+      - redis
+      - backend-dev
+      - ai-services-dev
+
+  # Redis for caching and sessions
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - saas-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Nginx Development Proxy
+  nginx-dev:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.dev.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    networks:
+      - saas-network
+    depends_on:
+      - frontend-dev
+      - backend-dev
+      - ai-services-dev
+      - gateway-dev
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Database Admin (optional)
+  adminer:
+    image: adminer
+    ports:
+      - "8080:8080"
+    networks:
+      - saas-network
+    environment:
+      - ADMINER_DEFAULT_SERVER=backend-dev
+
+volumes:
+  redis_data:
+    driver: local
+
+networks:
+  saas-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

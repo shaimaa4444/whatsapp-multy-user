@@ -20,19 +20,12 @@ from sqlalchemy.exc import (
 from pydantic import ValidationError as PydanticValidationError
 import jwt
 
-from app.core import logger, settings, publish_event, EventType
+from app.core import get_logger, settings, publish_event, EventType
 from app.core.exceptions import (
-    APIError,
+    BaseAppException,
     AuthenticationError,
     AuthorizationError,
-    ValidationError,
-    NotFoundError,
-    ConflictError,
-    RateLimitError,
-    MaintenanceError,
-    ExternalServiceError,
-    FileError,
-    WebhookError,
+    UsageLimitExceededError,
     SubscriptionError,
     PaymentError
 )
@@ -95,11 +88,11 @@ async def log_error(
         
         # Log with appropriate level
         if status_code >= 500:
-            logger.error(f"Server Error: {error_type}", extra=error_data)
+            get_logger().error(f"Server Error: {error_type}", extra=error_data)
         elif status_code >= 400:
-            logger.warning(f"Client Error: {error_type}", extra=error_data)
+            get_logger().warning(f"Client Error: {error_type}", extra=error_data)
         else:
-            logger.info(f"Error: {error_type}", extra=error_data)
+            get_logger().info(f"Error: {error_type}", extra=error_data)
         
         # Publish error event for monitoring
         await publish_event(
@@ -115,17 +108,17 @@ async def log_error(
         )
         
     except Exception as e:
-        logger.error(f"Error logging failed: {str(e)}")
+        get_logger().error(f"Error logging failed: {str(e)}")
 
 
 # Custom exception handlers
 
-async def api_error_handler(request: Request, exc: APIError) -> JSONResponse:
-    """Handle custom API errors"""
-    await log_error(request, exc, exc.status_code, exc.__class__.__name__)
+async def base_app_exception_handler(request: Request, exc: BaseAppException) -> JSONResponse:
+    """Handle custom app exceptions"""
+    await log_error(request, exc, 500, exc.__class__.__name__)
     
     return create_error_response(
-        status_code=exc.status_code,
+        status_code=500,
         error_type=exc.__class__.__name__,
         message=exc.message,
         details=exc.details,
@@ -159,119 +152,23 @@ async def authorization_error_handler(request: Request, exc: AuthorizationError)
     )
 
 
-async def validation_error_handler(request: Request, exc: ValidationError) -> JSONResponse:
-    """Handle validation errors"""
-    await log_error(request, exc, status.HTTP_422_UNPROCESSABLE_ENTITY, "ValidationError")
+async def usage_limit_exceeded_handler(request: Request, exc: UsageLimitExceededError) -> JSONResponse:
+    """Handle usage limit exceeded errors"""
+    await log_error(request, exc, status.HTTP_429_TOO_MANY_REQUESTS, "UsageLimitExceededError")
     
     return create_error_response(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        error_type="ValidationError",
-        message=exc.message,
-        details=exc.details,
-        request_id=getattr(request.state, 'request_id', None)
-    )
-
-
-async def not_found_error_handler(request: Request, exc: NotFoundError) -> JSONResponse:
-    """Handle not found errors"""
-    await log_error(request, exc, status.HTTP_404_NOT_FOUND, "NotFoundError")
-    
-    return create_error_response(
-        status_code=status.HTTP_404_NOT_FOUND,
-        error_type="NotFoundError",
-        message=exc.message,
-        details=exc.details,
-        request_id=getattr(request.state, 'request_id', None)
-    )
-
-
-async def conflict_error_handler(request: Request, exc: ConflictError) -> JSONResponse:
-    """Handle conflict errors"""
-    await log_error(request, exc, status.HTTP_409_CONFLICT, "ConflictError")
-    
-    return create_error_response(
-        status_code=status.HTTP_409_CONFLICT,
-        error_type="ConflictError",
-        message=exc.message,
-        details=exc.details,
-        request_id=getattr(request.state, 'request_id', None)
-    )
-
-
-async def rate_limit_error_handler(request: Request, exc: RateLimitError) -> JSONResponse:
-    """Handle rate limit errors"""
-    await log_error(request, exc, status.HTTP_429_TOO_MANY_REQUESTS, "RateLimitError")
-    
-    response = create_error_response(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        error_type="RateLimitError",
-        message=exc.message,
-        details=exc.details,
-        request_id=getattr(request.state, 'request_id', None)
-    )
-    
-    # Add rate limit headers
-    if exc.details:
-        if "retry_after" in exc.details:
-            response.headers["Retry-After"] = str(exc.details["retry_after"])
-        if "limit" in exc.details:
-            response.headers["X-RateLimit-Limit"] = str(exc.details["limit"])
-        if "remaining" in exc.details:
-            response.headers["X-RateLimit-Remaining"] = str(exc.details["remaining"])
-    
-    return response
-
-
-async def maintenance_error_handler(request: Request, exc: MaintenanceError) -> JSONResponse:
-    """Handle maintenance mode errors"""
-    await log_error(request, exc, status.HTTP_503_SERVICE_UNAVAILABLE, "MaintenanceError")
-    
-    return create_error_response(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        error_type="MaintenanceError",
+        error_type="UsageLimitExceededError",
         message=exc.message,
         details=exc.details,
         request_id=getattr(request.state, 'request_id', None)
     )
 
 
-async def external_service_error_handler(request: Request, exc: ExternalServiceError) -> JSONResponse:
-    """Handle external service errors"""
-    await log_error(request, exc, status.HTTP_502_BAD_GATEWAY, "ExternalServiceError")
-    
-    return create_error_response(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        error_type="ExternalServiceError",
-        message=exc.message,
-        details=exc.details,
-        request_id=getattr(request.state, 'request_id', None)
-    )
+# Removed handlers for non-existent exceptions
 
 
-async def file_error_handler(request: Request, exc: FileError) -> JSONResponse:
-    """Handle file operation errors"""
-    await log_error(request, exc, status.HTTP_400_BAD_REQUEST, "FileError")
-    
-    return create_error_response(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        error_type="FileError",
-        message=exc.message,
-        details=exc.details,
-        request_id=getattr(request.state, 'request_id', None)
-    )
-
-
-async def webhook_error_handler(request: Request, exc: WebhookError) -> JSONResponse:
-    """Handle webhook errors"""
-    await log_error(request, exc, status.HTTP_400_BAD_REQUEST, "WebhookError")
-    
-    return create_error_response(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        error_type="WebhookError",
-        message=exc.message,
-        details=exc.details,
-        request_id=getattr(request.state, 'request_id', None)
-    )
+# Removed handlers for non-existent exceptions
 
 
 async def subscription_error_handler(request: Request, exc: SubscriptionError) -> JSONResponse:

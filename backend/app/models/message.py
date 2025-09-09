@@ -123,7 +123,7 @@ class Message(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
-    conversation = relationship("Conversation", back_populates="messages")
+    conversation = relationship("Conversation")  # Removed back_populates temporarily
     response_to = relationship("Message", remote_side=[id], backref="responses")
     
     def __repr__(self):

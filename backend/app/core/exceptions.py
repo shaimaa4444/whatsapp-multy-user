@@ -569,3 +569,9 @@ class ExceptionContext:
         
         # Don't suppress exceptions
         return False
+
+
+# System Exceptions
+class SystemError(BaseAppException):
+    """Raised when system-level errors occur"""
+    pass

@@ -20,6 +20,7 @@ from starlette.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.core.monitoring import MonitoringMiddleware
 
 settings = get_settings()
 logger = get_logger(__name__)
@@ -383,6 +384,9 @@ def setup_middleware(app):
     app.add_middleware(ErrorHandlingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(DatabaseMiddleware)
+    
+    # Add comprehensive monitoring middleware
+    app.add_middleware(MonitoringMiddleware)
     
     # Add caching middleware for production
     if settings.ENVIRONMENT == "production":

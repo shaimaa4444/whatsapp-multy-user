@@ -180,6 +180,14 @@ class PaymentMethodCreate(PaymentMethodBase):
     """Schema for creating payment methods"""
     stripe_payment_method_id: str = Field(..., min_length=1)
     
+class PaymentMethodUpdate(BaseModel):
+    """Schema for updating payment methods"""
+    is_default: Optional[bool] = None
+    billing_details: Optional[Dict[str, Any]] = None
+    
+    class Config:
+        from_attributes = True
+
 class PaymentMethodResponse(BaseModel):
     """Schema for payment method response"""
     id: int
@@ -376,6 +384,15 @@ class UsageRecord(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
     metadata: Optional[Dict[str, Any]] = None
 
+class UsageCreate(BaseModel):
+    """Schema for creating usage records"""
+    metric: str = Field(..., pattern=r'^(messages|storage|api_calls|conversations)$')
+    quantity: int = Field(..., ge=0)
+    metadata: Optional[Dict[str, Any]] = None
+    
+    class Config:
+        from_attributes = True
+
 class UsageResponse(BaseModel):
     """Schema for usage response"""
     user_id: int
@@ -457,6 +474,15 @@ class StripePortalResponse(BaseModel):
     portal_url: str
 
 # Analytics Schemas
+class BillingResponse(BaseModel):
+    """General billing response schema"""
+    success: bool = True
+    message: str = "Operation completed successfully"
+    data: Optional[Dict[str, Any]] = None
+    
+    class Config:
+        from_attributes = True
+
 class BillingAnalytics(BaseModel):
     """Schema for billing analytics"""
     period_start: datetime
