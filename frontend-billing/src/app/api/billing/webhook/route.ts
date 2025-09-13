@@ -3,7 +3,7 @@ import Stripe from 'stripe'
 import { headers } from 'next/headers'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2024-12-18.acacia',
+  apiVersion: '2025-08-27.basil',
 })
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET!
@@ -11,7 +11,7 @@ const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET!
 export async function POST(request: NextRequest) {
   try {
     const body = await request.text()
-    const headersList = headers()
+    const headersList = await headers()
     const signature = headersList.get('stripe-signature')
 
     if (!signature) {
@@ -127,11 +127,11 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
 async function handlePaymentSucceeded(invoice: Stripe.Invoice) {
   console.log('Payment succeeded for invoice:', invoice.id)
   
-  if (invoice.subscription) {
+  if ((invoice as Stripe.Invoice & { subscription?: string }).subscription) {
     // تحديث حالة الدفع في قاعدة البيانات
     // await database.payments.create({
     //   stripeInvoiceId: invoice.id,
-    //   subscriptionId: invoice.subscription,
+    //   subscriptionId: (invoice as Stripe.Invoice & { subscription?: string }).subscription,
     //   amount: invoice.amount_paid,
     //   currency: invoice.currency,
     //   status: 'paid',
@@ -147,11 +147,11 @@ async function handlePaymentSucceeded(invoice: Stripe.Invoice) {
 async function handlePaymentFailed(invoice: Stripe.Invoice) {
   console.log('Payment failed for invoice:', invoice.id)
   
-  if (invoice.subscription) {
+  if ((invoice as Stripe.Invoice & { subscription?: string }).subscription) {
     // تسجيل فشل الدفع
     // await database.payments.create({
     //   stripeInvoiceId: invoice.id,
-    //   subscriptionId: invoice.subscription,
+    //   subscriptionId: (invoice as Stripe.Invoice & { subscription?: string }).subscription,
     //   amount: invoice.amount_due,
     //   currency: invoice.currency,
     //   status: 'failed',

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import Stripe from 'stripe'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2024-12-18.acacia',
+  apiVersion: '2025-08-27.basil',
 })
 
 // الحصول على معلومات الاشتراك
@@ -56,9 +56,9 @@ export async function GET(request: NextRequest) {
       plan: getPlanName(price?.id || ''),
       amount: price ? price.unit_amount! / 100 : 0, // تحويل من cents إلى dollars
       currency: price?.currency || 'usd',
-      current_period_end: subscription.current_period_end,
-      cancel_at_period_end: subscription.cancel_at_period_end,
-      trial_end: subscription.trial_end,
+      current_period_end: (subscription as Stripe.Subscription & { current_period_end?: number }).current_period_end,
+      cancel_at_period_end: (subscription as Stripe.Subscription & { cancel_at_period_end?: boolean }).cancel_at_period_end,
+      trial_end: (subscription as Stripe.Subscription & { trial_end?: number }).trial_end,
     }
 
     return NextResponse.json({ subscription: subscriptionData })

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import Stripe from 'stripe'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2024-12-18.acacia',
+  apiVersion: '2025-08-27.basil',
 })
 
 // تعريف معرفات الأسعار - يجب تحديثها بالقيم الفعلية من Stripe Dashboard
@@ -58,13 +58,32 @@ export async function POST(request: NextRequest) {
       trial_period_days: 14, // فترة تجريبية 14 يوم
     })
 
-    const invoice = subscription.latest_invoice as Stripe.Invoice
-    const paymentIntent = invoice.payment_intent as Stripe.PaymentIntent
-
-    return NextResponse.json({
-      subscriptionId: subscription.id,
-      clientSecret: paymentIntent.client_secret,
-    })
+    const invoice = subscription.latest_invoice as Stripe.Invoice & {
+      payment_intent?: string | Stripe.PaymentIntent
+    }
+    
+    // التحقق من وجود payment_intent
+    if (typeof invoice.payment_intent === 'string') {
+      // إذا كان payment_intent مجرد string، نحتاج لجلب البيانات الكاملة
+      const paymentIntent = await stripe.paymentIntents.retrieve(invoice.payment_intent)
+      return NextResponse.json({
+        subscriptionId: subscription.id,
+        clientSecret: paymentIntent.client_secret,
+      })
+    } else if (invoice.payment_intent && typeof invoice.payment_intent === 'object') {
+      // إذا كان payment_intent object كامل
+      const paymentIntent = invoice.payment_intent as Stripe.PaymentIntent
+      return NextResponse.json({
+        subscriptionId: subscription.id,
+        clientSecret: paymentIntent.client_secret,
+      })
+    } else {
+      // في حالة عدم وجود payment_intent
+      return NextResponse.json({
+        subscriptionId: subscription.id,
+        clientSecret: null,
+      })
+    }
   } catch (error) {
     console.error('Error creating subscription:', error)
     return NextResponse.json(

@@ -15,31 +15,36 @@
 ## البنية التقنية
 
 ### الخدمات الأساسية
-- **Backend**: FastAPI (Python) - API الرئيسي
-- **Frontend**: React.js - واجهة المستخدم
-- **Gateway**: Nginx - Load balancer وReverse proxy
-- **AI Service**: خدمة معالجة الذكاء الاصطناعي
-- **WhatsApp Service**: خدمة تكامل WhatsApp
+- **Backend**: FastAPI (Python) - API الرئيسي مع تكامل AI/ML
+- **Frontend Billing**: Next.js 15 + React 19 - واجهة إدارة الفواتير والاشتراكات
+- **Database**: PostgreSQL 15 - قاعدة البيانات الرئيسية
+- **Cache**: Redis 7 - إدارة الجلسات والتخزين المؤقت
+- **AI Integration**: OpenAI + LangChain + ChromaDB - معالجة الذكاء الاصطناعي
+- **WhatsApp Integration**: مدمج في Python Backend
+- **File Storage**: MinIO - تخزين الملفات والوسائط
 
 ### قواعد البيانات والتخزين
 - **PostgreSQL**: قاعدة البيانات الرئيسية
 - **Redis**: Cache وSession management
-- **S3**: تخزين الملفات والوسائط
+- **MinIO**: تخزين الملفات والوسائط (S3-compatible)
+- **Elasticsearch**: فهرسة وبحث البيانات
 
 ### المراقبة والتحليل
 - **Prometheus**: جمع المقاييس
 - **Grafana**: لوحات المراقبة
-- **ELK Stack**: تحليل السجلات
-- **Jaeger**: تتبع الطلبات
+- **Elasticsearch + Kibana**: تحليل السجلات
+- **Flower**: مراقبة Celery tasks
+- **Redis Commander**: إدارة Redis
+- **Adminer**: إدارة قاعدة البيانات
 
 ## متطلبات النظام
 
 ### للتطوير المحلي
 - Docker & Docker Compose
-- Node.js 18+
 - Python 3.11+
-- PostgreSQL 15+
+- PostgreSQL 15+ (أو Supabase)
 - Redis 7+
+- Git
 
 ### للإنتاج
 - Kubernetes cluster
@@ -55,13 +60,14 @@
 ```bash
 # استنساخ المشروع
 git clone <repository-url>
-cd SaaS-AI-Whatsapp
+cd "SaaS AI Whatsapp"
 
-# إعداد متغيرات البيئة
-cp .env.example .env
-# قم بتحرير .env وإضافة API keys الخاصة بك
+# إعداد متغيرات البيئة للـ Backend
+cp backend/.env.example backend/.env
+# قم بتحرير backend/.env وإضافة API keys الخاصة بك
 
-# تشغيل الخدمات
+# تشغيل الخدمات من مجلد backend
+cd backend
 docker-compose up -d
 
 # تشغيل migrations
@@ -69,29 +75,80 @@ docker-compose exec backend python -m alembic upgrade head
 
 # إنشاء مستخدم admin
 docker-compose exec backend python scripts/create_admin.py
+
+# تشغيل Frontend Billing (في terminal منفصل)
+cd ../frontend-billing
+npm install
+npm run dev
 ```
 
-### 2. الإنتاج مع Docker
+### 2. النشر على VMware Ubuntu 22.04
+
+#### المتطلبات الأساسية
+- VMware Workstation/ESXi
+- Ubuntu 22.04 LTS
+- 4GB+ RAM
+- 50GB+ Storage
+- اتصال إنترنت
+
+#### خطوات التثبيت
 
 ```bash
-# تشغيل في بيئة الإنتاج
-docker-compose -f docker-compose.prod.yml up -d
+# 1. تحديث النظام
+sudo apt update && sudo apt upgrade -y
+
+# 2. تثبيت Docker
+curl -fsSL https://get.docker.com -o get-docker.sh
+sudo sh get-docker.sh
+sudo usermod -aG docker $USER
+
+# 3. تثبيت Docker Compose
+sudo apt install docker-compose-plugin -y
+
+# 4. تثبيت Git
+sudo apt install git -y
+
+# 5. استنساخ المشروع
+git clone <repository-url>
+cd "SaaS AI Whatsapp"
+
+# 6. إعداد متغيرات البيئة
+cp backend/.env.example backend/.env
+nano backend/.env  # تحرير الملف وإضافة القيم المطلوبة
+
+# 7. تشغيل المشروع
+cd backend
+sudo docker compose up -d --build
+
+# 8. التحقق من حالة الخدمات
+sudo docker compose ps
+
+# 9. عرض السجلات
+sudo docker compose logs -f
+```
+
+#### إعداد Firewall
+
+```bash
+# فتح المنافذ المطلوبة
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw allow 3000/tcp  # Frontend Billing
+sudo ufw allow 8000/tcp  # Backend API
+sudo ufw allow 3001/tcp  # Grafana
+sudo ufw allow 9090/tcp  # Prometheus
+sudo ufw enable
+```
+
+### 3. الإنتاج مع Docker
+
+```bash
+# تشغيل في بيئة الإنتاج من مجلد backend
+cd backend
+docker compose up -d --build
 
 # مراقبة السجلات
-docker-compose -f docker-compose.prod.yml logs -f
-```
-
-### 3. النشر على Kubernetes
-
-```bash
-# إنشاء namespace
-kubectl apply -f k8s/production.yaml
-
-# التحقق من حالة الخدمات
-kubectl get pods -n saas-whatsapp-prod
-
-# الوصول للتطبيق
-kubectl port-forward -n saas-whatsapp-prod svc/gateway-service 8080:80
+docker compose logs -f
 ```
 
 ## إعداد متغيرات البيئة
@@ -164,9 +221,13 @@ python scripts/manage_user.py --email user@example.com --action activate
 ## المراقبة والصيانة
 
 ### لوحات المراقبة
-- **Grafana**: http://localhost:3000 (admin/admin)
+- **Grafana**: http://localhost:3001 (admin/admin)
 - **Prometheus**: http://localhost:9090
 - **Kibana**: http://localhost:5601
+- **Flower**: http://localhost:5555 (مراقبة Celery)
+- **Redis Commander**: http://localhost:8081
+- **Adminer**: http://localhost:8080 (إدارة قاعدة البيانات)
+- **MinIO Console**: http://localhost:9001 (إدارة الملفات)
 
 ### فحص الصحة
 ```bash
@@ -417,15 +478,20 @@ npm run dev --workspace=packages/frontend
 
 | الخدمة | المنفذ | الوصف |
 |--------|--------|-------|
-| Frontend | 3000 | واجهة المستخدم |
-| Backend API | 5000 | API الخلفي |
-| WhatsApp Gateway | 4000 | بوابة WhatsApp |
-| AI Services | 6000 | خدمات الذكاء الاصطناعي |
+| Frontend Billing | 3000 | واجهة إدارة الفواتير والاشتراكات |
+| Backend API | 8000 | API الخلفي الرئيسي |
+| Nginx | 80/443 | خادم الويب وموزع الأحمال |
 | PostgreSQL | 5432 | قاعدة البيانات الرئيسية |
 | Redis | 6379 | التخزين المؤقت |
-| Vector DB | 8000 | قاعدة البيانات الشعاعية |
 | Prometheus | 9090 | مراقبة الأداء |
 | Grafana | 3001 | لوحة المراقبة |
+| Elasticsearch | 9200 | محرك البحث والفهرسة |
+| Kibana | 5601 | تحليل السجلات |
+| MinIO | 9000 | تخزين الملفات (S3-compatible) |
+| MinIO Console | 9001 | واجهة إدارة MinIO |
+| Flower | 5555 | مراقبة Celery tasks |
+| Redis Commander | 8081 | إدارة Redis |
+| Adminer | 8080 | إدارة قاعدة البيانات |
 
 ## 📦 الحزم والتبعيات
 

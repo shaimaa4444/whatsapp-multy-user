@@ -1,204 +1,354 @@
-# SaaS AI WhatsApp - Makefile
-# Development and deployment automation
+# SaaS WhatsApp AI - Makefile for VMware Ubuntu 22.04
+# Production-ready Docker management commands
 
-.PHONY: help install dev build test clean deploy logs status stop restart
+.PHONY: help build up down restart logs clean test backup restore health security
 
 # Default target
 help:
-	@echo "SaaS AI WhatsApp - Available Commands:"
+	@echo "SaaS WhatsApp AI - Docker Management Commands"
+	@echo "============================================="
+	@echo "Development Commands:"
+	@echo "  make dev-up          - Start development environment"
+	@echo "  make dev-down        - Stop development environment"
+	@echo "  make dev-logs        - View development logs"
 	@echo ""
-	@echo "Development:"
-	@echo "  make install     - Install all dependencies"
-	@echo "  make dev         - Start development environment"
-	@echo "  make dev-build   - Build and start development environment"
-	@echo "  make logs        - Show logs from all services"
-	@echo "  make status      - Show status of all services"
+	@echo "Production Commands:"
+	@echo "  make prod-build      - Build production images"
+	@echo "  make prod-up         - Start production environment"
+	@echo "  make prod-down       - Stop production environment"
+	@echo "  make prod-restart    - Restart production services"
+	@echo "  make prod-logs       - View production logs"
 	@echo ""
-	@echo "Testing:"
-	@echo "  make test        - Run all tests"
-	@echo "  make test-frontend - Run frontend tests"
-	@echo "  make test-backend  - Run backend tests"
-	@echo "  make test-ai       - Run AI services tests"
-	@echo "  make test-gateway  - Run gateway tests"
+	@echo "Database Commands:"
+	@echo "  make db-migrate      - Run database migrations"
+	@echo "  make db-backup       - Create database backup"
+	@echo "  make db-restore      - Restore database from backup"
+	@echo "  make db-reset        - Reset database (DANGER!)"
 	@echo ""
-	@echo "Production:"
-	@echo "  make build       - Build production images"
-	@echo "  make deploy      - Deploy to production"
-	@echo "  make prod        - Start production environment"
+	@echo "Monitoring Commands:"
+	@echo "  make monitoring-up   - Start monitoring stack"
+	@echo "  make monitoring-down - Stop monitoring stack"
+	@echo "  make health          - Check services health"
 	@echo ""
-	@echo "Maintenance:"
-	@echo "  make clean       - Clean up containers and images"
-	@echo "  make stop        - Stop all services"
-	@echo "  make restart     - Restart all services"
-	@echo "  make reset       - Reset development environment"
-	@echo ""
-	@echo "Database:"
-	@echo "  make db-migrate  - Run database migrations"
-	@echo "  make db-seed     - Seed database with sample data"
-	@echo "  make db-reset    - Reset database"
+	@echo "Maintenance Commands:"
+	@echo "  make clean           - Clean unused Docker resources"
+	@echo "  make security        - Run security scan"
+	@echo "  make test            - Run test suite"
+	@echo "  make update          - Update all services"
 
-# Development Commands
-install:
-	@echo "Installing dependencies..."
-	cd frontend && npm install
-	cd backend && pip install -r requirements.txt
-	cd packages/ai-services && npm install
-	cd packages/gateway && npm install
-	@echo "Dependencies installed successfully!"
-
-dev:
+# Development Environment
+dev-up:
 	@echo "Starting development environment..."
-	docker-compose -f docker-compose.dev.yml up
+	docker-compose -f docker-compose.yml up -d postgres redis minio
+	@echo "Development services started!"
 
-dev-build:
-	@echo "Building and starting development environment..."
-	docker-compose -f docker-compose.dev.yml up --build
+dev-down:
+	@echo "Stopping development environment..."
+	docker-compose -f docker-compose.yml down
+	@echo "Development environment stopped!"
 
-dev-detached:
-	@echo "Starting development environment in background..."
-	docker-compose -f docker-compose.dev.yml up -d
+dev-logs:
+	@echo "Viewing development logs..."
+	docker-compose -f docker-compose.yml logs -f
 
-logs:
-	@echo "Showing logs from all services..."
-	docker-compose -f docker-compose.dev.yml logs -f
+# Production Environment
+prod-build:
+	@echo "Building production images..."
+	docker-compose -f docker-compose.yml build --no-cache
+	@echo "Production images built successfully!"
 
-logs-frontend:
-	docker-compose -f docker-compose.dev.yml logs -f frontend-dev
+prod-up:
+	@echo "Starting production environment..."
+	docker-compose -f docker-compose.yml up -d
+	@echo "Waiting for services to be ready..."
+	sleep 30
+	make health
+	@echo "Production environment is ready!"
 
-logs-backend:
-	docker-compose -f docker-compose.dev.yml logs -f backend-dev
+prod-down:
+	@echo "Stopping production environment..."
+	docker-compose -f docker-compose.yml down
+	@echo "Production environment stopped!"
 
-logs-ai:
-	docker-compose -f docker-compose.dev.yml logs -f ai-services-dev
+prod-restart:
+	@echo "Restarting production services..."
+	docker-compose -f docker-compose.yml restart
+	@echo "Services restarted!"
 
-logs-gateway:
-	docker-compose -f docker-compose.dev.yml logs -f gateway-dev
+prod-logs:
+	@echo "Viewing production logs..."
+	docker-compose -f docker-compose.yml logs -f --tail=100
 
-status:
-	@echo "Service status:"
-	docker-compose -f docker-compose.dev.yml ps
+# Database Management
+db-migrate:
+	@echo "Running database migrations..."
+	docker-compose -f docker-compose.yml exec backend alembic upgrade head
+	@echo "Database migrations completed!"
 
-# Testing Commands
+db-backup:
+	@echo "Creating database backup..."
+	@mkdir -p ./backups
+	docker-compose -f docker-compose.yml exec postgres pg_dump -U $${POSTGRES_USER:-saas_user} $${POSTGRES_DB:-saas_whatsapp} > ./backups/db_backup_$$(date +%Y%m%d_%H%M%S).sql
+	@echo "Database backup created in ./backups/"
+
+db-restore:
+	@echo "Restoring database from backup..."
+	@read -p "Enter backup file path: " backup_file; \
+	docker-compose -f docker-compose.yml exec -T postgres psql -U $${POSTGRES_USER:-saas_user} -d $${POSTGRES_DB:-saas_whatsapp} < $$backup_file
+	@echo "Database restored successfully!"
+
+db-reset:
+	@echo "WARNING: This will delete all data!"
+	@read -p "Are you sure? (y/N): " confirm; \
+	if [ "$$confirm" = "y" ] || [ "$$confirm" = "Y" ]; then \
+		docker-compose -f docker-compose.yml down -v; \
+		docker-compose -f docker-compose.yml up -d postgres; \
+		sleep 10; \
+		make db-migrate; \
+		echo "Database reset completed!"; \
+	else \
+		echo "Database reset cancelled."; \
+	fi
+
+# Monitoring
+monitoring-up:
+	@echo "Starting monitoring stack..."
+	docker-compose -f docker-compose.yml up -d prometheus grafana
+	@echo "Monitoring stack started!"
+	@echo "Grafana: http://localhost:3001 (admin/admin123)"
+	@echo "Prometheus: http://localhost:9090"
+
+monitoring-down:
+	@echo "Stopping monitoring stack..."
+	docker-compose -f docker-compose.yml stop prometheus grafana
+	@echo "Monitoring stack stopped!"
+
+health:
+	@echo "Checking services health..."
+	@echo "=========================="
+	@docker-compose -f docker-compose.yml ps
+	@echo ""
+	@echo "Service Health Checks:"
+	@echo "----------------------"
+	@docker-compose -f docker-compose.yml exec -T postgres pg_isready -U $${POSTGRES_USER:-saas_user} && echo "✓ PostgreSQL: Healthy" || echo "✗ PostgreSQL: Unhealthy"
+	@docker-compose -f docker-compose.yml exec -T redis redis-cli -a $${REDIS_PASSWORD:-redis123} ping && echo "✓ Redis: Healthy" || echo "✗ Redis: Unhealthy"
+	@curl -f http://localhost:8000/health > /dev/null 2>&1 && echo "✓ Backend: Healthy" || echo "✗ Backend: Unhealthy"
+	@curl -f http://localhost:3000 > /dev/null 2>&1 && echo "✓ Frontend: Healthy" || echo "✗ Frontend: Unhealthy"
+	@curl -f http://localhost:9000/minio/health/live > /dev/null 2>&1 && echo "✓ MinIO: Healthy" || echo "✗ MinIO: Unhealthy"
+
+# Maintenance
+clean:
+	@echo "Cleaning unused Docker resources..."
+	docker system prune -f
+	docker volume prune -f
+	docker network prune -f
+	@echo "Docker cleanup completed!"
+
+clean-all:
+	@echo "WARNING: This will remove ALL Docker data!"
+	@read -p "Are you sure? (y/N): " confirm; \
+	if [ "$$confirm" = "y" ] || [ "$$confirm" = "Y" ]; then \
+		docker system prune -a -f --volumes; \
+		echo "Complete Docker cleanup finished!"; \
+	else \
+		echo "Cleanup cancelled."; \
+	fi
+
+security:
+	@echo "Running security scan..."
+	@echo "========================"
+	@echo "Checking for security vulnerabilities..."
+	docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+		-v $$(pwd):/src \
+		aquasec/trivy fs --security-checks vuln /src
+	@echo "Security scan completed!"
+
 test:
-	@echo "Running all tests..."
-	make test-frontend
-	make test-backend
-	make test-ai
-	make test-gateway
+	@echo "Running test suite..."
+	@echo "===================="
+	docker-compose -f docker-compose.yml exec backend python -m pytest tests/ -v
+	@echo "Tests completed!"
 
 test-frontend:
 	@echo "Running frontend tests..."
-	cd frontend && npm test
+	docker-compose -f docker-compose.yml exec frontend npm test
+	@echo "Frontend tests completed!"
 
-test-backend:
-	@echo "Running backend tests..."
-	cd backend && python -m pytest
+test-integration:
+	@echo "Running integration tests..."
+	docker-compose -f docker-compose.yml exec backend python -m pytest tests/test_comprehensive.py -v
+	@echo "Integration tests completed!"
 
-test-ai:
-	@echo "Running AI services tests..."
-	cd packages/ai-services && npm test
+# Performance
+performance:
+	@echo "Running performance tests..."
+	docker-compose -f docker-compose.yml exec backend python -m pytest tests/test_performance.py -v
+	@echo "Performance tests completed!"
 
-test-gateway:
-	@echo "Running gateway tests..."
-	cd packages/gateway && npm test
+benchmark:
+	@echo "Running benchmark tests..."
+	@echo "========================="
+	@echo "Backend API Benchmark:"
+	curl -w "@curl-format.txt" -o /dev/null -s http://localhost:8000/health
+	@echo "Frontend Benchmark:"
+	curl -w "@curl-format.txt" -o /dev/null -s http://localhost:3000
 
-# Production Commands
-build:
-	@echo "Building production images..."
-	docker-compose build
+# Update
+update:
+	@echo "Updating all services..."
+	docker-compose -f docker-compose.yml pull
+	make prod-build
+	make prod-restart
+	@echo "All services updated!"
 
-prod:
-	@echo "Starting production environment..."
-	docker-compose up -d
+# Backup & Restore
+backup-full:
+	@echo "Creating full system backup..."
+	@mkdir -p ./backups/full_$$(date +%Y%m%d_%H%M%S)
+	make db-backup
+	docker run --rm -v $$(pwd):/backup alpine tar czf /backup/backups/full_$$(date +%Y%m%d_%H%M%S)/volumes.tar.gz /var/lib/docker/volumes
+	@echo "Full backup completed!"
 
-prod-logs:
-	@echo "Showing production logs..."
-	docker-compose logs -f
+restore-full:
+	@echo "Restoring full system backup..."
+	@read -p "Enter backup directory: " backup_dir; \
+	make db-restore; \
+	docker run --rm -v $$(pwd):/backup alpine tar xzf /backup/$$backup_dir/volumes.tar.gz -C /
+	@echo "Full restore completed!"
 
-deploy:
-	@echo "Deploying to production..."
-	@echo "Make sure you have set all environment variables!"
-	docker-compose pull
-	docker-compose up -d
-	docker system prune -f
+# SSL/TLS
+ssl-setup:
+	@echo "Setting up SSL certificates..."
+	@mkdir -p ./ssl
+	openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+		-keyout ./ssl/server.key \
+		-out ./ssl/server.crt \
+		-subj "/C=US/ST=State/L=City/O=Organization/CN=localhost"
+	@echo "SSL certificates created in ./ssl/"
 
-# Maintenance Commands
-stop:
-	@echo "Stopping all services..."
-	docker-compose -f docker-compose.dev.yml down
-	docker-compose down
+# Logs
+logs-backend:
+	docker-compose -f docker-compose.yml logs -f backend
 
-restart:
-	@echo "Restarting all services..."
-	make stop
-	make dev-detached
+logs-frontend:
+	docker-compose -f docker-compose.yml logs -f frontend
 
-clean:
-	@echo "Cleaning up containers and images..."
-	docker-compose -f docker-compose.dev.yml down -v --rmi all
-	docker-compose down -v --rmi all
-	docker system prune -f
-	docker volume prune -f
+logs-postgres:
+	docker-compose -f docker-compose.yml logs -f postgres
 
-reset:
-	@echo "Resetting development environment..."
-	make clean
-	make dev-build
+logs-redis:
+	docker-compose -f docker-compose.yml logs -f redis
 
-# Database Commands
-db-migrate:
-	@echo "Running database migrations..."
-	cd backend && python -m alembic upgrade head
+logs-celery:
+	docker-compose -f docker-compose.yml logs -f celery_worker celery_beat
 
-db-seed:
-	@echo "Seeding database with sample data..."
-	cd backend && python scripts/seed_data.py
+logs-monitoring:
+	docker-compose -f docker-compose.yml logs -f prometheus grafana
 
-db-reset:
-	@echo "Resetting database..."
-	cd backend && rm -f data/saas_ai_whatsapp.db
-	make db-migrate
-	make db-seed
-
-# Utility Commands
-shell-frontend:
-	docker-compose -f docker-compose.dev.yml exec frontend-dev sh
-
+# Development helpers
 shell-backend:
-	docker-compose -f docker-compose.dev.yml exec backend-dev bash
+	docker-compose -f docker-compose.yml exec backend bash
 
-shell-ai:
-	docker-compose -f docker-compose.dev.yml exec ai-services-dev sh
+shell-frontend:
+	docker-compose -f docker-compose.yml exec frontend sh
 
-shell-gateway:
-	docker-compose -f docker-compose.dev.yml exec gateway-dev sh
+shell-postgres:
+	docker-compose -f docker-compose.yml exec postgres psql -U $${POSTGRES_USER:-saas_user} -d $${POSTGRES_DB:-saas_whatsapp}
 
 shell-redis:
-	docker-compose -f docker-compose.dev.yml exec redis redis-cli
+	docker-compose -f docker-compose.yml exec redis redis-cli -a $${REDIS_PASSWORD:-redis123}
 
-# Health Checks
-health:
-	@echo "Checking service health..."
-	@echo "Frontend: $$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/health || echo "DOWN")"
-	@echo "Backend: $$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health || echo "DOWN")"
-	@echo "AI Services: $$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3002/health || echo "DOWN")"
-	@echo "Gateway: $$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/health || echo "DOWN")"
+# Quick commands
+quick-start: prod-up
+quick-stop: prod-down
+quick-restart: prod-restart
+quick-logs: prod-logs
+quick-health: health
 
-# Security
-security-scan:
-	@echo "Running security scans..."
-	docker run --rm -v $$(pwd):/app aquasec/trivy fs /app
+# VMware specific commands
+vmware-setup:
+	@echo "Setting up VMware environment..."
+	@echo "==============================="
+	@echo "1. Updating system packages..."
+	sudo apt update && sudo apt upgrade -y
+	@echo "2. Installing Docker..."
+	curl -fsSL https://get.docker.com -o get-docker.sh
+	sh get-docker.sh
+	sudo usermod -aG docker $$USER
+	@echo "3. Installing Docker Compose..."
+	sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$$(uname -s)-$$(uname -m)" -o /usr/local/bin/docker-compose
+	sudo chmod +x /usr/local/bin/docker-compose
+	@echo "4. Setting up firewall..."
+	sudo ufw allow 22/tcp
+	sudo ufw allow 80/tcp
+	sudo ufw allow 443/tcp
+	sudo ufw allow 3000/tcp
+	sudo ufw allow 8000/tcp
+	sudo ufw --force enable
+	@echo "VMware setup completed! Please reboot and run 'make prod-up'"
 
-# Backup
-backup:
-	@echo "Creating backup..."
-	mkdir -p backups
-	cp -r backend/data backups/data-$$(date +%Y%m%d-%H%M%S)
-	docker-compose -f docker-compose.dev.yml exec redis redis-cli BGSAVE
+vmware-status:
+	@echo "VMware Environment Status"
+	@echo "========================="
+	@echo "System Info:"
+	uname -a
+	@echo ""
+	@echo "Docker Version:"
+	docker --version
+	@echo ""
+	@echo "Docker Compose Version:"
+	docker-compose --version
+	@echo ""
+	@echo "Available Memory:"
+	free -h
+	@echo ""
+	@echo "Disk Usage:"
+	df -h
+	@echo ""
+	@echo "Network Interfaces:"
+	ip addr show
 
-# Documentation
-docs:
-	@echo "Generating documentation..."
-	cd backend && python -m pydoc -w app
-	cd packages/ai-services && npm run docs
-	cd packages/gateway && npm run docs
+# Environment management
+env-check:
+	@echo "Checking environment configuration..."
+	@echo "===================================="
+	@if [ ! -f .env ]; then \
+		echo "❌ .env file not found! Copy .env.example to .env and configure it."; \
+		exit 1; \
+	else \
+		echo "✅ .env file found"; \
+	fi
+	@echo "Environment variables loaded:"
+	@grep -v '^#' .env | grep -v '^$$' | wc -l | xargs echo "Variables count:"
+
+env-validate:
+	@echo "Validating environment configuration..."
+	@python3 -c "\
+import os; \
+from dotenv import load_dotenv; \
+load_dotenv(); \
+required_vars = ['POSTGRES_PASSWORD', 'REDIS_PASSWORD', 'JWT_SECRET', 'OPENAI_API_KEY']; \
+missing = [var for var in required_vars if not os.getenv(var)]; \
+print('✅ All required variables set' if not missing else f'❌ Missing: {missing}')"
+
+# Install dependencies
+install-deps:
+	@echo "Installing system dependencies..."
+	sudo apt update
+	sudo apt install -y curl wget git python3 python3-pip nodejs npm
+	pip3 install python-dotenv
+	@echo "Dependencies installed!"
+
+# Create curl format file for benchmarks
+curl-format.txt:
+	@echo "Creating curl format file..."
+	@cat > curl-format.txt << 'EOF'
+     time_namelookup:  %{time_namelookup}s\n
+        time_connect:  %{time_connect}s\n
+     time_appconnect:  %{time_appconnact}s\n
+    time_pretransfer:  %{time_pretransfer}s\n
+       time_redirect:  %{time_redirect}s\n
+  time_starttransfer:  %{time_starttransfer}s\n
+                     ----------\n
+          time_total:  %{time_total}s\n
+EOF

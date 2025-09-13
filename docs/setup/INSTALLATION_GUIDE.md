@@ -7,6 +7,7 @@
 - [المتطلبات الأساسية](#المتطلبات-الأساسية)
 - [إعداد بيئة التطوير](#إعداد-بيئة-التطوير)
 - [إعداد بيئة الاختبار](#إعداد-بيئة-الاختبار)
+- [نشر على VMware Ubuntu 22.04](#نشر-على-vmware-ubuntu-2204)
 - [إعداد بيئة الإنتاج](#إعداد-بيئة-الإنتاج)
 - [التحقق من التثبيت](#التحقق-من-التثبيت)
 - [المشاكل الشائعة](#المشاكل-الشائعة)
@@ -27,16 +28,28 @@
 
 | قاعدة البيانات | الإصدار | الاستخدام |
 |---------------|---------|----------|
-| **PostgreSQL** | 14+ | البيانات الرئيسية |
-| **Redis** | 6+ | Cache & Sessions |
-| **ChromaDB** | Latest | Vector Database |
+| **PostgreSQL** | 15+ | البيانات الرئيسية |
+| **Redis** | 7+ | Cache & Sessions |
+| **MinIO** | Latest | تخزين الملفات |
 
 ### خدمات خارجية مطلوبة
 
-- **Supabase Account** (أو PostgreSQL محلي)
-- **OpenAI API Key**
-- **WhatsApp Business API**
-- **AWS S3** (للملفات)
+- **خدمات الذكاء الاصطناعي** (واحد على الأقل):
+  - OpenAI API Key
+  - Anthropic Claude API Key
+  - Google Gemini API Key
+- **WhatsApp Business API Token**
+- **SMTP Server** (للبريد الإلكتروني)
+
+### أدوات المراقبة والتحليل
+
+| الأداة | الغرض | المنفذ |
+|--------|-------|-------|
+| **Grafana** | لوحات المراقبة | 3001 |
+| **Prometheus** | جمع المقاييس | 9090 |
+| **Flower** | مراقبة Celery | 5555 |
+| **Redis Commander** | إدارة Redis | 8081 |
+| **Adminer** | إدارة قاعدة البيانات | 8080 |
 
 ## 🛠️ إعداد بيئة التطوير
 
@@ -190,11 +203,361 @@ cd backend
 pytest tests/ -v
 
 # اختبارات Frontend
-cd packages/frontend
+cd frontend-billing
 npm test
 # أو
 yarn test
 ```
+
+## 🖥️ نشر على VMware Ubuntu 22.04
+
+### متطلبات VMware
+
+- **VMware Workstation Pro** 16+ أو **VMware vSphere**
+- **Ubuntu Server 22.04 LTS** ISO
+- **RAM**: 8GB+ (16GB موصى بها)
+- **Storage**: 100GB+ SSD
+- **CPU**: 4 cores+
+- **Network**: Bridge أو NAT مع port forwarding
+
+### إعداد الجهاز الافتراضي
+
+#### 1. إنشاء VM جديد
+```bash
+# مواصفات VM موصى بها:
+- OS: Ubuntu Server 22.04 LTS
+- RAM: 8GB (16GB للإنتاج)
+- Storage: 100GB (SSD مفضل)
+- CPU: 4 cores
+- Network: Bridged أو NAT
+```
+
+#### 2. تثبيت Ubuntu Server
+```bash
+# أثناء التثبيت:
+- اختر "Ubuntu Server (minimized)"
+- فعل OpenSSH Server
+- اختر "Install Docker" إذا متاح
+```
+
+#### 3. إعداد الشبكة
+```bash
+# للحصول على IP الجهاز
+ip addr show
+
+# إعداد IP ثابت (اختياري)
+sudo nano /etc/netplan/00-installer-config.yaml
+
+# مثال على إعداد IP ثابت:
+network:
+  version: 2
+  ethernets:
+    ens33:
+      dhcp4: false
+      addresses: [192.168.1.100/24]
+      gateway4: 192.168.1.1
+      nameservers:
+        addresses: [8.8.8.8, 8.8.4.4]
+
+# تطبيق الإعدادات
+sudo netplan apply
+```
+
+### إعداد البيئة على Ubuntu 22.04
+
+#### 1. تحديث النظام
+```bash
+# تحديث قوائم الحزم
+sudo apt update && sudo apt upgrade -y
+
+# تثبيت الأدوات الأساسية
+sudo apt install -y curl wget git vim htop unzip software-properties-common
+
+# إعادة تشغيل إذا لزم الأمر
+sudo reboot
+```
+
+#### 2. تثبيت Docker و Docker Compose
+```bash
+# إزالة إصدارات قديمة
+sudo apt remove -y docker docker-engine docker.io containerd runc
+
+# تثبيت Docker
+curl -fsSL https://get.docker.com -o get-docker.sh
+sudo sh get-docker.sh
+
+# إضافة المستخدم لمجموعة docker
+sudo usermod -aG docker $USER
+
+# تثبيت Docker Compose
+sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+sudo chmod +x /usr/local/bin/docker-compose
+
+# إعادة تسجيل الدخول
+exit
+# ثم ssh مرة أخرى
+```
+
+#### 3. تثبيت Node.js و Python
+```bash
+# تثبيت Node.js 18
+curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# تثبيت Python 3.11
+sudo add-apt-repository ppa:deadsnakes/ppa -y
+sudo apt update
+sudo apt install -y python3.11 python3.11-pip python3.11-venv
+
+# إنشاء رابط symbolic
+sudo ln -sf /usr/bin/python3.11 /usr/bin/python3
+sudo ln -sf /usr/bin/pip3.11 /usr/bin/pip3
+
+# التحقق من الإصدارات
+node --version  # v18.x.x
+npm --version   # 9.x.x
+python3 --version  # Python 3.11.x
+docker --version
+docker-compose --version
+```
+
+### نشر المشروع
+
+#### 1. استنساخ المشروع
+```bash
+# إنشاء مجلد للمشاريع
+mkdir -p ~/projects
+cd ~/projects
+
+# استنساخ المشروع
+git clone https://github.com/your-username/saas-whatsapp-ai.git
+cd saas-whatsapp-ai
+
+# التحقق من الهيكل
+ls -la
+```
+
+#### 2. إعداد متغيرات البيئة
+```bash
+# نسخ ملفات البيئة
+cp .env.example .env
+cp backend/.env.example backend/.env
+cp frontend-billing/.env.example frontend-billing/.env.local
+
+# تحرير الملفات الرئيسية
+nano .env
+```
+
+**محتوى ملف `.env` للإنتاج:**
+```env
+# بيئة التشغيل
+ENVIRONMENT=production
+DEBUG=false
+LOG_LEVEL=INFO
+
+# قواعد البيانات
+DATABASE_URL=postgresql://saas_user:secure_password@postgres:5432/saas_whatsapp
+REDIS_URL=redis://redis:6379/0
+
+# الأمان
+JWT_SECRET=your-super-secure-jwt-secret-key-here
+ENCRYPTION_KEY=your-32-character-encryption-key
+
+# خدمات الذكاء الاصطناعي
+OPENAI_API_KEY=your-openai-api-key
+ANTHROPIC_API_KEY=your-anthropic-api-key
+GOOGLE_API_KEY=your-google-api-key
+
+# WhatsApp Business API
+WHATSAPP_API_TOKEN=your-whatsapp-token
+WEBHOOK_SECRET=your-webhook-secret
+
+# البريد الإلكتروني
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your-email@gmail.com
+SMTP_PASSWORD=your-app-password
+SMTP_FROM=your-email@gmail.com
+
+# تخزين الملفات
+MINIO_ROOT_USER=minioadmin
+MINIO_ROOT_PASSWORD=minioadmin123
+MINIO_ENDPOINT=minio:9000
+MINIO_BUCKET=whatsapp-files
+
+# المراقبة
+GRAFANA_ADMIN_PASSWORD=admin123
+PROMETHEUS_URL=http://prometheus:9090
+GRAFANA_URL=http://grafana:3001
+```
+
+#### 3. بناء ونشر المشروع
+```bash
+# بناء الصور
+docker-compose build
+
+# تشغيل قواعد البيانات أولاً
+docker-compose up -d postgres redis minio
+
+# انتظار تشغيل قواعد البيانات
+sleep 30
+
+# تشغيل المهاجرات
+docker-compose exec backend alembic upgrade head
+
+# تشغيل جميع الخدمات
+docker-compose up -d
+
+# التحقق من حالة الخدمات
+docker-compose ps
+```
+
+#### 4. إعداد Nginx (Reverse Proxy)
+```bash
+# تثبيت Nginx
+sudo apt install -y nginx
+
+# إنشاء ملف التكوين
+sudo nano /etc/nginx/sites-available/whatsapp-ai
+```
+
+**محتوى ملف Nginx:**
+```nginx
+server {
+    listen 80;
+    server_name your-domain.com;
+    
+    # Frontend
+    location / {
+        proxy_pass http://localhost:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    
+    # Backend API
+    location /api/ {
+        proxy_pass http://localhost:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    
+    # WebSocket support
+    location /ws {
+        proxy_pass http://localhost:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+    }
+    
+    # أدوات المراقبة (اختياري - للمطورين فقط)
+    location /grafana/ {
+        proxy_pass http://localhost:3001/;
+        proxy_set_header Host $host;
+    }
+    
+    location /flower/ {
+        proxy_pass http://localhost:5555/;
+        proxy_set_header Host $host;
+    }
+}
+```
+
+```bash
+# تفعيل الموقع
+sudo ln -s /etc/nginx/sites-available/whatsapp-ai /etc/nginx/sites-enabled/
+sudo rm /etc/nginx/sites-enabled/default
+
+# اختبار التكوين
+sudo nginx -t
+
+# إعادة تشغيل Nginx
+sudo systemctl restart nginx
+sudo systemctl enable nginx
+```
+
+#### 5. إعداد SSL (اختياري)
+```bash
+# تثبيت Certbot
+sudo apt install -y certbot python3-certbot-nginx
+
+# الحصول على شهادة SSL
+sudo certbot --nginx -d your-domain.com
+
+# تجديد تلقائي
+sudo crontab -e
+# إضافة السطر التالي:
+0 12 * * * /usr/bin/certbot renew --quiet
+```
+
+### إعداد المراقبة والصيانة
+
+#### 1. سكريبت النسخ الاحتياطي
+```bash
+# إنشاء مجلد النسخ الاحتياطية
+sudo mkdir -p /backup/whatsapp-ai
+
+# إنشاء سكريبت النسخ الاحتياطي
+sudo nano /usr/local/bin/backup-whatsapp-ai.sh
+```
+
+**محتوى سكريبت النسخ الاحتياطي:**
+```bash
+#!/bin/bash
+DATE=$(date +%Y%m%d_%H%M%S)
+BACKUP_DIR="/backup/whatsapp-ai"
+PROJECT_DIR="/home/ubuntu/projects/saas-whatsapp-ai"
+
+# نسخ احتياطي لقاعدة البيانات
+docker-compose -f $PROJECT_DIR/docker-compose.yml exec -T postgres pg_dump -U saas_user saas_whatsapp > $BACKUP_DIR/db_backup_$DATE.sql
+
+# نسخ احتياطي للملفات
+tar -czf $BACKUP_DIR/files_backup_$DATE.tar.gz -C $PROJECT_DIR .
+
+# حذف النسخ القديمة (أكثر من 7 أيام)
+find $BACKUP_DIR -name "*backup*" -mtime +7 -delete
+
+echo "Backup completed: $DATE"
+```
+
+```bash
+# جعل السكريبت قابل للتنفيذ
+sudo chmod +x /usr/local/bin/backup-whatsapp-ai.sh
+
+# إضافة مهمة cron للنسخ الاحتياطي اليومي
+sudo crontab -e
+# إضافة السطر التالي:
+0 2 * * * /usr/local/bin/backup-whatsapp-ai.sh
+```
+
+#### 2. مراقبة الموارد
+```bash
+# تثبيت htop للمراقبة
+sudo apt install -y htop iotop
+
+# مراقبة استخدام Docker
+docker stats
+
+# مراقبة المساحة
+df -h
+du -sh ~/projects/saas-whatsapp-ai
+```
+
+### الوصول للخدمات
+
+بعد النشر الناجح، يمكن الوصول للخدمات عبر:
+
+- **التطبيق الرئيسي**: http://your-vm-ip أو http://your-domain.com
+- **API Documentation**: http://your-vm-ip:8000/docs
+- **Grafana**: http://your-vm-ip:3001 (admin/admin123)
+- **Flower**: http://your-vm-ip:5555
+- **Redis Commander**: http://your-vm-ip:8081
+- **Adminer**: http://your-vm-ip:8080
+- **MinIO Console**: http://your-vm-ip:9001 (minioadmin/minioadmin123)
 
 ## 🚀 إعداد بيئة الإنتاج
 
